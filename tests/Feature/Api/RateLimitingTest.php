@@ -54,6 +54,8 @@ class RateLimitingTest extends TestCase
         config(['ratelimit.creation_evenement' => 2]);
 
         // Données vides : la validation échoue (422), mais la tentative est comptée.
+        // Création API réservée aux admins (jeton Sanctum) : on s'authentifie, la validation échoue (422)
+        \Laravel\Sanctum\Sanctum::actingAs(\App\Models\User::factory()->create(['role' => 'admin']));
         $this->postJson('/api/v1/evenements', [])->assertStatus(422);
         $this->postJson('/api/v1/demande-evenement', [])->assertStatus(422);
         $this->postJson('/api/v1/evenements', [])->assertStatus(429);
@@ -66,7 +68,8 @@ class RateLimitingTest extends TestCase
     {
         config(['ratelimit.paiement' => 2]);
 
-        $this->postJson('/api/v1/billet/achatBillet', [])->assertStatus(422);
+        // Ancien achat direct désactivé (410), mais toujours décompté par le limiteur
+        $this->postJson('/api/v1/billet/achatBillet', [])->assertStatus(410);
         $this->postJson('/api/v1/transactions/initier', [])->assertStatus(422);
         $this->postJson('/api/v1/transactions/CMD-INCONNUE/valider-paiement')->assertStatus(429);
 

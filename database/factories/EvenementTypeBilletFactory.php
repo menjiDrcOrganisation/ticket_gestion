@@ -2,23 +2,24 @@
 
 namespace Database\Factories;
 
+use App\Models\Evenement;
+use App\Models\TypeBillet;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Models\EvenementTypeBillet>
- */
+/** @extends Factory<\App\Models\EvenementTypeBillet> */
 class EvenementTypeBilletFactory extends Factory
 {
-    /**
-     * Define the model's default state.
-     *
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
-        return [
+        $stock = $this->faker->numberBetween(50, 500);
 
-            //
+        return [
+            'evenement_id' => Evenement::factory(),
+            'type_billet_id' => TypeBillet::factory(),
+            'nombre_billet' => $stock,
+            'quantite_initiale' => $stock,
+            'prix_unitaire' => $this->faker->randomElement([10000, 25000, 50000]),
+            'devise' => 'CDF',
         ];
     }
 }

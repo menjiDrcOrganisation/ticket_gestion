@@ -1,134 +1,60 @@
-@extends('layouts.main')
-
+@extends('layouts.backoffice')
+@section('title', 'Organisateurs')
+@section('breadcrumb', 'Administration · Organisateurs')
+@php use App\Enums\Devise; @endphp
 @section('content')
-<div class="bg-white w-full px-6 py-6 mx-auto">
-    <div class="flex flex-wrap -mx-3">
-        <div class="flex-none w-full max-w-full px-3">
-            <div class="relative flex flex-col mb-6 bg-white shadow-xl rounded-2xl">
-                <div class="p-6 border-b rounded-t-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <h6 class="text-xl font-semibold">Gestion des Organisateurs</h6>
-
-                    <div class="flex flex-wrap items-center gap-3">
-                        <div class="relative">
-                            <x-app-input type="text" id="searchInput" placeholder="Rechercher..." wrapperClass=""
-                                inputClass="w-96 pl-4 pr-3" />
+<x-bo.page-header title="Organisateurs" subtitle="Partenaires qui vendent leurs événements sur Kimia Ticket">
+    <x-slot:actions>@can('gerer')<button class="btn-primary" @click="$dispatch('open-modal', 'create')"><x-heroicon-o-plus class="h-4 w-4"/> Ajouter un organisateur</button>@endcan</x-slot:actions>
+</x-bo.page-header>
+<div class="card">
+    <x-bo.filters><div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom, email, téléphone"></div></x-bo.filters>
+    <div class="overflow-x-auto">
+        <table class="table">
+            <thead><tr><th>Organisateur</th><th>Téléphone</th><th>Événements</th><th class="text-right">Solde CDF</th><th class="text-right">Solde USD</th><th class="text-right"></th></tr></thead>
+            <tbody>
+            @forelse($organisateurs as $o)
+                <tr x-data>
+                    <td><div class="font-medium">{{ $o->user?->name }} @unless($o->user?->actif)<span class="badge-muted ml-1">Désactivé</span>@endunless</div><div class="text-xs text-ink-muted">{{ $o->user?->email }}</div></td>
+                    <td>{{ $o->telephone }}</td>
+                    <td>{{ $o->evenements_count }}</td>
+                    <td class="text-right font-semibold">{{ Devise::CDF->format($soldes[$o->id]['CDF']['disponible'] ?? 0) }}</td>
+                    <td class="text-right font-semibold">{{ Devise::USD->format($soldes[$o->id]['USD']['disponible'] ?? 0) }}</td>
+                    <td class="text-right">
+                        <div class="inline-flex gap-1">
+                            <a href="{{ route('evenements.index', ['q' => $o->user?->email]) }}" class="btn-icon" title="Événements"><x-heroicon-o-calendar-days class="h-4 w-4"/></a>
+                            @can('gerer')
+                            <button class="btn-icon" @click="$dispatch('open-modal', 'edit-{{ $o->id }}')"><x-heroicon-o-pencil-square class="h-4 w-4"/></button>
+                            <form method="POST" action="{{ route('admin.organisateurs.destroy', $o) }}" data-confirm="Supprimer cet organisateur ? (désactivation s'il a des événements)">@csrf @method('DELETE')<button class="btn-icon hover:text-kimia-text"><x-heroicon-o-trash class="h-4 w-4"/></button></form>
+                            @endcan
                         </div>
-
-                        <button onclick="openModal('storeModal')" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 shadow">
-                            Ajouter
-                        </button>
-                    </div>
-                </div>
-
-                <div class="flex-auto px-0 pt-4 pb-2">
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full border-collapse text-gray-800">
-                            <thead>
-                                <tr class="bg-gray-200">
-                                    <th class="px-6 py-3 text-left text-xs font-bold uppercase">N°</th>
-                                    <th class="px-6 py-3 text-left text-xs font-bold uppercase">Nom</th>
-                                    <th class="px-6 py-3 text-left text-xs font-bold uppercase">Email</th>
-                                    <th class="px-6 py-3 text-left text-xs font-bold uppercase">Téléphone</th>
-                                    <th class="px-6 py-3 text-center text-xs font-bold uppercase">Créé le</th>
-                                    <th class="px-6 py-3 text-center text-xs font-bold uppercase">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody id="tableBody">
-                                @forelse($organisateurs as $organisateur)
-                                    <tr class="border-b hover:bg-gray-50">
-                                        <td class="px-6 py-4">{{ $loop->iteration }}</td>
-                                        <td class="px-6 py-4">{{ $organisateur->user->name ?? '—' }}</td>
-                                        <td class="px-6 py-4">{{ $organisateur->user->email ?? '—' }}</td>
-                                        <td class="px-6 py-4">{{ $organisateur->telephone ?? '—' }}</td>
-                                        <td class="px-6 py-4 text-center">{{ optional($organisateur->created_at)->format('d/m/Y') }}</td>
-                                        <td class="px-6 py-4 text-center flex justify-center gap-2">
-                                            <button onclick="openModal('updateModal{{ $organisateur->id }}')" class="text-blue-600 hover:underline">Éditer</button>
-                                            <button onclick="openModal('deleteModal{{ $organisateur->id }}')" class="text-red-600 hover:underline">Supprimer</button>
-                                        </td>
-                                    </tr>
-
-                                    <div id="updateModal{{ $organisateur->id }}" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/50">
-                                        <div class="bg-white rounded-lg shadow-lg w-96 p-6">
-                                            <h3 class="text-lg font-semibold mb-4">Modifier l'organisateur</h3>
-                                            <form action="{{ route('admin.organisateurs.update', $organisateur->id) }}" method="POST">
-                                                @csrf
-                                                @method('PUT')
-                                                <x-app-input type="text" name="name" :value="$organisateur->user->name ?? ''" placeholder="Nom" required />
-                                                <x-app-input type="email" name="email" :value="$organisateur->user->email ?? ''" placeholder="Email" required />
-                                                <x-app-input type="text" name="telephone" :value="$organisateur->telephone" placeholder="Téléphone" required />
-                                                <x-app-input type="password" name="password" placeholder="Mot de passe (laisser vide pour ne pas changer)" wrapperClass="mb-4" />
-                                                <div class="flex justify-end gap-2">
-                                                    <button type="button" onclick="closeModal('updateModal{{ $organisateur->id }}')" class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400">Annuler</button>
-                                                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Enregistrer</button>
-                                                </div>
-                                            </form>
-                                        </div>
-                                    </div>
-
-                                    <div id="deleteModal{{ $organisateur->id }}" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/50">
-                                        <div class="bg-white rounded-lg shadow-lg w-96 p-6">
-                                            <h3 class="text-lg font-semibold mb-4">Confirmer la suppression</h3>
-                                            <p class="mb-4">Voulez-vous vraiment supprimer <strong>{{ $organisateur->user->name ?? 'cet organisateur' }}</strong> ?</p>
-                                            <div class="flex justify-end gap-2">
-                                                <button type="button" onclick="closeModal('deleteModal{{ $organisateur->id }}')" class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400">Annuler</button>
-                                                <form action="{{ route('admin.organisateurs.destroy', $organisateur->id) }}" method="POST" class="inline">
-                                                    @csrf
-                                                    @method('DELETE')
-                                                    <button type="submit" class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">Supprimer</button>
-                                                </form>
-                                            </div>
-                                        </div>
-                                    </div>
-                                @empty
-                                    <tr>
-                                        <td colspan="6" class="text-center py-4 text-gray-500">Aucun organisateur trouvé.</td>
-                                    </tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
+                        <x-bo.modal name="edit-{{ $o->id }}" title="Modifier l'organisateur">
+                            <form method="POST" action="{{ route('admin.organisateurs.update', $o) }}" class="space-y-4 text-left">@csrf @method('PUT')
+                                <x-bo.field name="name" label="Nom" :value="$o->user?->name" required/>
+                                <x-bo.field name="email" type="email" label="Email" :value="$o->user?->email" required/>
+                                <x-bo.field name="telephone" label="Téléphone" :value="$o->telephone" required/>
+                                <x-bo.field name="password" type="password" label="Nouveau mot de passe" help="Laisser vide pour ne pas changer." autocomplete="new-password"/>
+                                <div class="flex justify-end"><button class="btn-primary">Enregistrer</button></div>
+                            </form>
+                        </x-bo.modal>
+                    </td>
+                </tr>
+            @empty
+                <tr><td colspan="6"><x-bo.empty title="Aucun organisateur" icon="user-group"/></td></tr>
+            @endforelse
+            </tbody>
+        </table>
     </div>
+    {{ $organisateurs->links() }}
 </div>
-
-<div id="storeModal" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/50">
-    <div class="bg-white rounded-lg shadow-lg w-96 p-6">
-        <h3 class="text-lg font-semibold mb-4">Ajouter un organisateur</h3>
-        <form action="{{ route('admin.organisateurs.store') }}" method="POST">
-            @csrf
-            <x-app-input type="text" name="name" placeholder="Nom" required />
-            <x-app-input type="email" name="email" placeholder="Email" required />
-            <x-app-input type="text" name="telephone" placeholder="Téléphone" required />
-            <x-app-input type="password" name="password" placeholder="Mot de passe" required wrapperClass="mb-4" />
-            <div class="flex justify-end gap-2">
-                <button type="button" onclick="closeModal('storeModal')" class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400">Annuler</button>
-                <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Ajouter</button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<script>
-    function openModal(id) {
-        document.getElementById(id).classList.remove('hidden');
-        document.getElementById(id).classList.add('flex');
-    }
-
-    function closeModal(id) {
-        document.getElementById(id).classList.remove('flex');
-        document.getElementById(id).classList.add('hidden');
-    }
-
-    document.getElementById('searchInput').addEventListener('input', function () {
-        const query = this.value.toLowerCase();
-        document.querySelectorAll('#tableBody tr').forEach(function (row) {
-            const name = row.querySelector('td:nth-child(2)')?.textContent?.toLowerCase() || '';
-            const email = row.querySelector('td:nth-child(3)')?.textContent?.toLowerCase() || '';
-            const telephone = row.querySelector('td:nth-child(4)')?.textContent?.toLowerCase() || '';
-            row.style.display = (name.includes(query) || email.includes(query) || telephone.includes(query)) ? '' : 'none';
-        });
-    });
-</script>
+@can('gerer')
+<x-bo.modal name="create" title="Nouvel organisateur">
+    <form method="POST" action="{{ route('admin.organisateurs.store') }}" class="space-y-4">@csrf
+        <x-bo.field name="name" label="Nom" required/>
+        <x-bo.field name="email" type="email" label="Email" required/>
+        <x-bo.field name="telephone" label="Téléphone" required/>
+        <x-bo.field name="password" type="password" label="Mot de passe provisoire" required autocomplete="new-password"/>
+        <div class="flex justify-end"><button class="btn-primary">Créer</button></div>
+    </form>
+</x-bo.modal>
+@endcan
 @endsection

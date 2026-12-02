@@ -3,64 +3,51 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Services\Payments\PaymentGatewayManager;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
-        //
+        $this->app->singleton(PaymentGatewayManager::class);
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
         Schema::defaultStringLength(191);
+        Carbon::setLocale('fr');
+        Paginator::defaultView('components.bo.pagination');
+        Password::defaults(fn () => Password::min(8)->letters()->numbers());
 
-        Gate::define('view-audit-logs', function (User $user): bool {
-            return $user->isSuperAdmin();
-        });
+        Gate::define('view-audit-logs', fn (User $user): bool => $user->isSuperAdmin());
+        // Le super admin gère uniquement les comptes administrateurs ; les admins gèrent organisateurs et contrôleurs.
+        Gate::define('manage-admins', fn (User $user): bool => $user->isSuperAdmin());
+        // Opérations de gestion (créer, modifier, attribuer, valider…) : administrateurs uniquement.
+        Gate::define('gerer', fn (User $user): bool => $user->isAdmin());
 
-        Gate::define('manage-notifications', fn (User $user): bool => $user->role === 'admin');
+        Gate::define('manage-notifications', fn (User $user): bool => $user->isAdmin());
+        Gate::define('view-notifications', fn (User $user): bool => $user->canSupervise());
 
-        $this->configureRateLimiting();
-    }
-
-    /**
-     * Limiteurs nommés de l'API, comptés par adresse IP (plafonds : config/ratelimit.php).
-     */
-    private function configureRateLimiting(): void
-    {
-        $limiteurs = [
-            'api' => 'api',
-            'creation-evenement' => 'creation_evenement',
-            'paiement' => 'paiement',
-            'webhook-paiement' => 'webhook',
-        ];
-
-        foreach ($limiteurs as $nom => $cle) {
-            RateLimiter::for($nom, fn (Request $request): Limit => $this->limitPerIp($cle, $request));
+        // Limiteurs de l'API, par adresse IP (plafonds : config/ratelimit.php), réponse 429 en JSON
+        foreach (['api' => 'api', 'creation-evenement' => 'creation_evenement', 'paiement' => 'paiement', 'webhook-paiement' => 'webhook'] as $nom => $cle) {
+            RateLimiter::for($nom, fn (Request $request): Limit => Limit::perMinute((int) config("ratelimit.{$cle}"))
+                ->by((string) $request->ip())
+                ->response(fn (Request $r, array $headers) => response()->json([
+                    'success' => false,
+                    'message' => 'Trop de requêtes, veuillez réessayer dans quelques instants.',
+                ], 429, $headers)));
         }
-    }
-
-    private function limitPerIp(string $cle, Request $request): Limit
-    {
-        // Réponse 429 toujours en JSON (même sans en-tête Accept), avec les en-têtes Retry-After et X-RateLimit-*.
-        return Limit::perMinute((int) config("ratelimit.{$cle}"))
-            ->by((string) $request->ip())
-            ->response(fn (Request $request, array $headers) => response()->json([
-                'success' => false,
-                'message' => 'Trop de requêtes, veuillez réessayer dans quelques instants.',
-            ], 429, $headers));
+        // Lancement d'un paiement : limité aussi par commande (anti-harcèlement USSD du client)
+        RateLimiter::for('paiement-commande', fn (Request $r) => Limit::perMinute(6)->by($r->ip().'|'.$r->route('reference')));
+        RateLimiter::for('scan', fn (Request $r) => Limit::perMinute(180)->by((string) $r->user()?->id));
     }
 }

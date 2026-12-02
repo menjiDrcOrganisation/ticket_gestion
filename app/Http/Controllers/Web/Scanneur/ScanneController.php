@@ -3,219 +3,102 @@
 namespace App\Http\Controllers\Web\Scanneur;
 
 use App\Http\Controllers\Controller;
-use App\Models\Billet;
 use App\Models\Evenement;
+use App\Models\Scan;
+use App\Services\ScanService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\View\View;
 
 class ScanneController extends Controller
 {
-    public function showScanner()
+    public function __construct(private readonly ScanService $scans) {}
+
+    public function showScanner(Request $request): View
     {
-        $user = auth()->user();
-        $selectedEventId = (int) request()->query('event_id', 0);
+        $user = $request->user();
+        $evenements = Evenement::query()
+            ->when(! $user->isAdmin(), fn ($q) => $q->ownedBy($user))
+            ->orderByDesc('date_debut')
+            ->get(['id', 'nom', 'date_debut', 'statut']);
 
-        if ($user?->role === 'organisateur' && $user->organisateur) {
-            $evenementsOrganisateur = Evenement::where('organisateur_id', $user->organisateur->id)
-                ->orderBy('date_debut', 'desc')
-                ->get(['id', 'nom', 'date_debut']);
-
-            $allowedEventIds = $evenementsOrganisateur->pluck('id')->all();
-            if ($selectedEventId > 0 && ! in_array($selectedEventId, $allowedEventIds, true)) {
-                $selectedEventId = 0;
-            }
-        } elseif ($user?->role === 'scanneur' && $user->scanneur) {
-            $evenementsOrganisateur = Evenement::where('scanneur_id', $user->scanneur->id)
-                ->orderBy('date_debut', 'desc')
-                ->get(['id', 'nom', 'date_debut']);
-
-            $selectedEventId = (int) ($evenementsOrganisateur->first()->id ?? 0);
-        } else {
-            $evenementsOrganisateur = collect();
-            $selectedEventId = 0;
+        $selected = (int) $request->query('event_id', 0);
+        if (! $evenements->contains('id', $selected)) {
+            $selected = (int) ($evenements->first(fn ($e) => $e->statut->canScan())?->id ?? $evenements->first()?->id ?? 0);
         }
 
-        return view('scanneur.scanner', compact('evenementsOrganisateur', 'selectedEventId'));
+        $stats = $selected ? [
+            'entrees' => (int) Scan::where('evenement_id', $selected)->where('resultat', Scan::ACCEPTE)->sum('quantite'),
+            'refus' => Scan::where('evenement_id', $selected)->where('resultat', Scan::REFUSE)->count(),
+            'mes_scans' => Scan::where('evenement_id', $selected)->where('user_id', $user->id)->where('resultat', Scan::ACCEPTE)->sum('quantite'),
+        ] : null;
+
+        return view('scanneur.scanner', [
+            'evenements' => $evenements,
+            'selectedEventId' => $selected,
+            'evenement' => $evenements->firstWhere('id', $selected),
+            'stats' => $stats,
+        ]);
     }
 
-    public function previewScanne(Request $request)
+    public function previewScanne(Request $request): JsonResponse
     {
-        try {
-            $code = $request->input('code');
-            $selectedEventId = (int) $request->input('event_id', 0);
-            $allowedEventIds = $this->resolveAllowedEventIds();
+        $v = $request->validate([
+            'code' => 'required|string|max:100',
+            'event_id' => 'nullable|integer',
+        ]);
 
-            if (empty($allowedEventIds)) {
-                return response()->json([
-                    'valid' => false,
-                    'message' => 'Accès non autorisé à un événement',
-                ], 403);
-            }
+        $result = $this->scans->preview($request->user(), $v['code'], $v['event_id'] ?? null);
 
-            if ($selectedEventId > 0 && ! in_array($selectedEventId, $allowedEventIds, true)) {
-                return response()->json([
-                    'valid' => false,
-                    'message' => 'Événement non autorisé',
-                ], 403);
-            }
-
-            $scopeEventIds = $selectedEventId > 0 ? [$selectedEventId] : $allowedEventIds;
-
-            $billet = Billet::where('code_billet', $code)
-                ->whereIn('evenement_id', $scopeEventIds)
-                ->first();
-            if ($billet->estAnnule()) {
-                return response()->json([
-                    'valid' => false,
-                    'message' => 'Billet annulé (remboursé)',
-                ], 422);
-            }
-
-            if ($billet->estEntierementUtilise()) {
-                return response()->json([
-                    'valid' => false,
-                    'nom' => $billet->nom_auteur ?? '',
-                    'quantite_fictif' => 0,
-                    'message' => 'Billet déjà utilisé',
-                ], 422);
-            }
-            if (! $billet) {
-                return response()->json([
-                    'valid' => false,
-                    'message' => 'Code invalide',
-                ], 404);
-            }
-
-            if (! $billet) {
-                return response()->json([
-                    'valid' => false,
-                    'message' => 'Aucune correspondance trouvée pour ce billet',
-                ], 404);
-            }
-            if ($billet->quantite_fictif > 1) {
-                $message = 'Billet validé';
-            } else {
-                $message = 'Dernier billet utilisé';
-            }
-
-            return response()->json([
-                'valid' => true,
-                'nom' => $billet->nom_auteur ?? '',
-                'quantite_fictif' => $billet->quantite_fictif,
-                'code' => $code,
-                'message' => $message,
-            ]);
-        } catch (\Throwable $th) {
-
-            return response()->json([
-                'valid' => false,
-                'error' => $th->getMessage(),
-                'nom' => '',
-                'quantite_fictif' => '',
-            ], 500);
-        }
+        return response()->json($result, $this->httpStatus($result));
     }
 
-    // Méthode pour traiter le résultat du scan
-    public function processScan(Request $request)
+    public function processScan(Request $request): JsonResponse
     {
-        try {
-            $code = $request->input('code');
-            $quantite = $request->input('quantite');
-            $selectedEventId = (int) $request->input('event_id', 0);
-            $allowedEventIds = $this->resolveAllowedEventIds();
+        $v = $request->validate([
+            'code' => 'required|string|max:100',
+            'quantite' => 'required|integer|min:1|max:100',
+            'event_id' => 'nullable|integer',
+        ]);
 
-            if (empty($allowedEventIds)) {
-                return response()->json([
-                    'valid' => false,
-                    'message' => 'Accès non autorisé à un événement',
-                ], 403);
-            }
+        $result = $this->scans->consume(
+            $request->user(),
+            $v['code'],
+            (int) $v['quantite'],
+            $v['event_id'] ?? null,
+            $request->ip(),
+            $request->userAgent()
+        );
 
-            if ($selectedEventId > 0 && ! in_array($selectedEventId, $allowedEventIds, true)) {
-                return response()->json([
-                    'valid' => false,
-                    'message' => 'Événement non autorisé',
-                ], 403);
-            }
-
-            $scopeEventIds = $selectedEventId > 0 ? [$selectedEventId] : $allowedEventIds;
-
-            $billet = Billet::where('code_billet', $code)
-                ->whereIn('evenement_id', $scopeEventIds)
-                ->first();
-            if (! $billet) {
-                return response()->json([
-                    'valid' => false,
-                    'message' => 'Code invalide',
-                ], 404);
-            }
-
-            if (! $billet) {
-                return response()->json([
-                    'valid' => false,
-                    'message' => 'Aucune correspondance trouvée pour ce billet',
-                ], 404);
-            }
-
-            if ($billet->estAnnule()) {
-                return response()->json([
-                    'valid' => false,
-                    'message' => 'Billet annulé (remboursé)',
-                ], 422);
-            }
-            if ($billet->estEntierementUtilise()) {
-                return response()->json([
-                    'valid' => false,
-                    'nom' => $billet->nom_auteur ?? '',
-                    'quantite_fictif' => 0,
-                    'message' => 'Billet déjà utilisé',
-                ], 422);
-            }
-            if ($billet->quantite_fictif > 1) {
-                $billet->decrement('quantite_fictif', $quantite);
-                $message = 'Billet validé';
-            } else {
-                $billet->update([
-                    'quantite_fictif' => 0,
-                ]);
-                $billet->update([
-                    'statut' => 'utilisee',
-                ]);
-                $message = 'Dernier billet utilisé';
-            }
-
-            return response()->json([
-                'valid' => true,
-                'nom' => $billet->nom_auteur ?? '',
-                'quantite_fictif' => $billet->quantite_fictif,
-                'message' => $message,
-            ]);
-        } catch (\Throwable $th) {
-            return response()->json([
-                'valid' => false,
-                'error' => $th->getMessage(),
-                'nom' => '',
-                'quantite_fictif' => '',
-            ], 500);
-        }
+        return response()->json($result, $this->httpStatus($result));
     }
 
-    private function resolveAllowedEventIds(): array
+    public function historique(Request $request): View
     {
-        $user = auth()->user();
+        $user = $request->user();
+        $eventIds = $this->scans->allowedEventIds($user);
 
-        if (! $user) {
-            return [];
-        }
+        $scans = Scan::with(['billet:id,code_billet,nom_auteur', 'evenement:id,nom', 'user:id,name'])
+            ->whereIn('evenement_id', $eventIds)
+            ->when($request->filled('event_id'), fn ($q) => $q->where('evenement_id', (int) $request->query('event_id')))
+            ->when(in_array($request->query('resultat'), [Scan::ACCEPTE, Scan::REFUSE], true), fn ($q) => $q->where('resultat', $request->query('resultat')))
+            ->when($request->filled('q'), fn ($q) => $q->where('code_scanne', 'like', '%'.strtoupper((string) $request->query('q')).'%'))
+            ->latest('id')
+            ->paginate(30)
+            ->withQueryString();
 
-        if ($user->role === 'organisateur' && $user->organisateur) {
-            return Evenement::where('organisateur_id', $user->organisateur->id)->pluck('id')->all();
-        }
+        return view('scanneur.historique', [
+            'scans' => $scans,
+            'evenements' => Evenement::whereIn('id', $eventIds)->orderByDesc('date_debut')->get(['id', 'nom']),
+        ]);
+    }
 
-        if ($user->role === 'scanneur' && $user->scanneur) {
-            return Evenement::where('scanneur_id', $user->scanneur->id)->pluck('id')->all();
-        }
-
-        return [];
+    private function httpStatus(array $result): int
+    {
+        return match ($result['status'] ?? null) {
+            'non_autorise' => 403,
+            'inconnu' => 404,
+            default => 200,
+        };
     }
 }

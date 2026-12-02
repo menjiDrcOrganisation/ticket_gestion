@@ -5,80 +5,43 @@ namespace App\Http\Controllers\Web\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\TypeEvenement\StoreTypeEvenementRequest;
 use App\Http\Requests\TypeEvenement\UpdateTypeEvenementRequest;
+use App\Models\Evenement;
 use App\Models\TypeEvenement;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\View\View;
 
 class TypeEvenementController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function index(): View
     {
-        $typeEvenements = TypeEvenement::all();
+        $typeEvenements = TypeEvenement::orderBy('nom_type')->get()
+            ->map(fn ($t) => $t->setAttribute('evenements_count', Evenement::withTrashed()->where('type_evenement_id', $t->id)->count()));
 
         return view('typeEvenement.index', compact('typeEvenements'));
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create() {}
-
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(StoreTypeEvenementRequest $request)
+    public function store(StoreTypeEvenementRequest $request): RedirectResponse
     {
-        try {
-            $validated = $request->validated();
-            $typeEvenement = TypeEvenement::create([
-                'nom_type' => $validated['nom_type'],
-            ]);
+        TypeEvenement::create(['nom_type' => $request->validated('nom_type')]);
 
-            return redirect()->back()->with('success', 'Type d\'événement créé avec succès');
-        } catch (\Throwable $th) {
-            return redirect()->back()->with('error', 'Erreur lors de la création du type d\'événement');
-        }
+        return back()->with('success', 'Type d\'événement créé.');
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(TypeEvenement $typeEvenement)
+    public function update(UpdateTypeEvenementRequest $request, TypeEvenement $typeEvenement): RedirectResponse
     {
-        //
+        $typeEvenement->update($request->validated());
+
+        return back()->with('success', 'Type d\'événement mis à jour.');
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(TypeEvenement $typeEvenement) {}
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(UpdateTypeEvenementRequest $request, TypeEvenement $typeEvenement)
+    public function destroy(TypeEvenement $typeEvenement): RedirectResponse
     {
-        try {
-            $typeEvenement->update($request->validated());
-
-            return redirect()->back()->with('success', 'Type d\'événement mis à jour avec succès');
-        } catch (\Throwable $th) {
-            return redirect()->back()->with('error', 'Erreur lors de la mise à jour du type d\'événement');
+        if (Evenement::withTrashed()->where('type_evenement_id', $typeEvenement->id)->exists()) {
+            return back()->with('error', 'Ce type est utilisé par des événements : renommez-le plutôt que de le supprimer.');
         }
-    }
 
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(TypeEvenement $typeEvenement)
-    {
-        try {
-            $typeEvenement->delete();
+        $typeEvenement->delete();
 
-            return redirect()->back()->with('success', 'Type d\'événement supprimé avec succès');
-        } catch (\Throwable $th) {
-            return redirect()->back()->with('error', 'Erreur lors de la suppression du type d\'événement');
-        }
+        return back()->with('success', 'Type d\'événement supprimé.');
     }
 }

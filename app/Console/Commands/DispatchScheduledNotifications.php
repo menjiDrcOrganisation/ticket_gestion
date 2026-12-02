@@ -26,7 +26,7 @@ class DispatchScheduledNotifications extends Command
         $until = $from->copy()->addMinute();
 
         Evenement::query()
-            ->where('statut', 'encours')
+            ->whereIn('statut', [\App\Enums\EvenementStatut::OUVERT->value, \App\Enums\EvenementStatut::SUSPENDU->value, \App\Enums\EvenementStatut::FERME->value])
             ->whereBetween('date_debut', [$from, $until])
             ->each(function (Evenement $event) use ($dispatch): void {
                 $dispatch->notifyEventBuyers(

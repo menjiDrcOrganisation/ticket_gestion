@@ -2,228 +2,165 @@
 
 namespace App\Http\Controllers\Web\Admin;
 
+use App\Enums\BilletStatut;
+use App\Enums\TransactionStatut;
 use App\Http\Controllers\Controller;
-use App\Models\Billet;
+use App\Models\Evenement;
 use App\Models\Transaction;
-use App\Services\AnnulationBilletService;
-use App\Services\GenerationBilletService;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
+use App\Services\TicketPurchaseService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 
 class TransactionController extends Controller
 {
-    /**
-     * Liste des transactions avec filtres avancés
-     */
-    public function index(Request $request)
+    public function __construct(private readonly TicketPurchaseService $purchase) {}
+
+    public function index(Request $request): View
     {
-        $query = Transaction::query();
+        $query = Transaction::query()->with(['evenement:id,nom', 'typeBillet:id,nom_type', 'billet:id,code_billet']);
 
-        // Recherche par statut
-        if ($request->filled('statut')) {
-            $query->where('statut', $request->statut);
+        if ($request->filled('statut') && TransactionStatut::tryFrom($request->string('statut'))) {
+            $query->where('statut', $request->string('statut'));
         }
-
-        // Recherche par email utilisateur
-        if ($request->filled('email')) {
-            $query->whereHas('billet.user', function ($q) use ($request) {
-                $q->where('email', 'like', '%'.$request->email.'%');
-            });
+        if ($request->filled('q')) {
+            $q = trim((string) $request->input('q'));
+            $query->where(fn ($s) => $s->where('reference', 'like', "%{$q}%")
+                ->orWhere('numero_telephone', 'like', "%{$q}%")
+                ->orWhere('nom_complet_client', 'like', "%{$q}%")
+                ->orWhere('email_client', 'like', "%{$q}%")
+                ->orWhereHas('billet', fn ($b) => $b->where('code_billet', 'like', "%{$q}%")));
         }
-
-        // Recherche par référence / numéro de commande
-        if ($request->filled('reference')) {
-            $query->where('reference', 'like', '%'.$request->reference.'%');
+        if ($request->filled('evenement_id')) {
+            $query->where('evenement_id', (int) $request->input('evenement_id'));
         }
-
-        // Recherche par téléphone
-        if ($request->filled('numero_telephone')) {
-            $query->where(
-                'numero_telephone',
-                'like',
-                '%'.$request->numero_telephone.'%'
-            );
+        if ($request->filled('devise')) {
+            $query->where('devise', $request->string('devise'));
         }
-
-        // Filtre date début
+        if ($request->filled('gateway')) {
+            $query->where('gateway', $request->string('gateway'));
+        }
         if ($request->filled('date_debut')) {
-            $query->whereDate('created_at', '>=', $request->date_debut);
+            $query->whereDate('created_at', '>=', $request->date('date_debut'));
         }
-
-        // Filtre date fin
         if ($request->filled('date_fin')) {
-            $query->whereDate('created_at', '<=', $request->date_fin);
+            $query->whereDate('created_at', '<=', $request->date('date_fin'));
         }
 
-        $transactions = $query
-            ->with(['billet'])
-            ->latest()
-            ->paginate(20)
-            ->withQueryString();
+        $totaux = (clone $query)->whereIn('statut', TransactionStatut::paidValues())
+            ->groupBy('devise')->selectRaw('devise, SUM(montant) as total, COUNT(*) as n')->get()->keyBy('devise');
 
-        return view('transactions.index', compact('transactions'));
-    }
-
-    /**
-     * Voir les détails d'une transaction
-     */
-    public function show($id)
-    {
-        $transaction = Transaction::with([
-            'billet',
-        ])->findOrFail($id);
-
-        // Timeline simulée
-        $timeline = [
-            [
-                'titre' => 'Transaction créée',
-                'date' => $transaction->created_at,
-            ],
-            [
-                'titre' => 'Paiement initié',
-                'date' => $transaction->created_at->addMinute(),
-            ],
-            [
-                'titre' => 'Statut : '.$transaction->statut,
-                'date' => $transaction->updated_at,
-            ],
-        ];
-
-        // Logs techniques simulés
-        $logs = [
-            'Gateway Response: SUCCESS',
-            'API Payment ID: PAY_'.Str::random(8),
-            'IP Client: 127.0.0.1',
-            'Canal: '.$transaction->methode_paiement,
-        ];
-
-        return view(
-            'transactions.show',
-            compact('transaction', 'timeline', 'logs')
-        );
-    }
-
-    /**
-     * Forcer la génération du billet d'une transaction restée sans billet
-     * (ex. callback fournisseur jamais reçu) : même logique que le callback de paiement.
-     */
-    public function forceGenerate($id, GenerationBilletService $generationBilletService)
-    {
-        $transaction = null;
-        $billet = null;
-
-        try {
-            $refus = DB::transaction(function () use (
-                $id,
-                $generationBilletService,
-                &$transaction,
-                &$billet
-            ) {
-                $transaction = Transaction::query()
-                    ->lockForUpdate()
-                    ->findOrFail($id);
-
-                if ($transaction->billet_id) {
-                    return ['warning', 'Le billet existe déjà.'];
-                }
-
-                if (
-                    $transaction->type === 'remboursement'
-                    || $transaction->statut === 'annulee'
-                ) {
-                    return [
-                        'error',
-                        'Impossible de générer un billet pour une transaction annulée ou remboursée.',
-                    ];
-                }
-
-                if (
-                    ! $transaction->evenement_id
-                    || ! $transaction->type_billet_id
-                    || ! $transaction->nombre_billet
-                ) {
-                    return [
-                        'error',
-                        'Transaction incomplète : événement, type ou nombre de billets manquant.',
-                    ];
-                }
-
-                // Cette méthode crée le billet complet et décrémente le stock.
-                $billet = $generationBilletService->creerBillet($transaction);
-
-                $transaction->update([
-                    'billet_id' => $billet->id,
-                    'paid_at' => $transaction->paid_at ?? now(),
-                ]);
-
-                return null;
-            });
-        } catch (ModelNotFoundException $exception) {
-            throw $exception;
-        } catch (\Throwable $exception) {
-            Log::error('Erreur génération billet', [
-                'transaction_id' => $id,
-                'message' => $exception->getMessage(),
-            ]);
-
-            return back()->with(
-                'error',
-                'Erreur lors de la génération : '.$exception->getMessage()
-            );
-        }
-
-        if ($refus !== null) {
-            return back()->with($refus[0], $refus[1]);
-        }
-
-        // Le service intercepte l'échec PDF, conserve le billet et planifie une relance.
-        $generationBilletService->genererPdf($transaction->fresh(), $billet);
-
-        Log::info('Billet généré manuellement', [
-            'transaction_id' => $transaction->id,
-            'billet_id' => $billet->id,
+        return view('transactions.index', [
+            'transactions' => $query->latest()->paginate(20)->withQueryString(),
+            'totaux' => $totaux,
+            'compteurs' => Transaction::groupBy('statut')->selectRaw('statut, COUNT(*) as n')->pluck('n', 'statut'),
+            'evenements' => Evenement::withTrashed()->orderByDesc('date_debut')->get(['id', 'nom']),
         ]);
-
-        return back()->with('success', 'Billet généré avec succès.');
     }
 
-    /**
-     * Marquer comme remboursé
-     */
-    public function markAsRefunded($id, AnnulationBilletService $annulationBilletService)
+    public function show(Transaction $transaction): View
     {
-        $transaction = Transaction::findOrFail($id);
+        $transaction->load(['evenement.organisateur.user', 'typeBillet', 'billet.scans.user', 'events.user', 'refundedBy']);
 
-        if ($transaction->type === 'remboursement') {
-            return back()->with('error', 'Cette transaction est déjà remboursée.');
-        }
+        return view('transactions.show', ['transaction' => $transaction]);
+    }
 
-        // Le billet remboursé libère ses places : le taux de remplissage est recalculé.
-        DB::transaction(function () use ($transaction, $annulationBilletService) {
-            $transaction->update([
-                'type' => 'remboursement',
-                'statut' => 'annulee',
-            ]);
-
-            if ($transaction->billet) {
-                $annulationBilletService->annuler($transaction->billet);
-            }
-        });
-
-        Log::info(
-            'Transaction remboursée',
-            [
-                'transaction_id' => $transaction->id,
-                'billet_id' => $transaction->billet_id,
-            ]
-        );
+    /** Vérifie l'état réel du paiement auprès de la passerelle. */
+    public function reconcile(Transaction $transaction): RedirectResponse
+    {
+        $before = $transaction->statut;
+        $transaction = $this->purchase->reconcile($transaction, 'admin');
 
         return back()->with(
-            'success',
-            'Transaction marquée comme remboursée.'
+            $transaction->statut !== $before ? 'success' : 'info',
+            $transaction->statut !== $before ? 'Statut mis à jour : '.$transaction->statut->label() : 'Aucun changement confirmé par le fournisseur.'
         );
+    }
+
+    /**
+     * Émet ou régénère le billet d'une commande PAYÉE (paiement confirmé sans billet, ou PDF manquant).
+     * Ne crée jamais de billet pour une commande non payée.
+     */
+    public function forceGenerate(Transaction $transaction): RedirectResponse
+    {
+        if (! $transaction->isPaid()) {
+            return back()->with('error', 'Impossible : le paiement de cette commande n\'est pas confirmé. Lancez d\'abord une vérification fournisseur.');
+        }
+
+        if (! $transaction->billet_id) {
+            $this->purchase->confirmer($transaction, by: request()->user());
+
+            return back()->with('success', 'Billet émis et envoyé.');
+        }
+
+        $ok = $this->purchase->genererPdf($transaction);
+
+        return back()->with($ok ? 'success' : 'error', $ok ? 'Billet PDF régénéré.' : 'La génération a échoué : nouvelle tentative programmée.');
+    }
+
+    public function resendEmail(Request $request, Transaction $transaction): RedirectResponse
+    {
+        $v = $request->validate(['email' => 'nullable|email:rfc|max:190']);
+
+        if (! $transaction->isPaid()) {
+            return back()->with('error', 'Le billet ne peut être envoyé que pour une commande payée.');
+        }
+
+        $ok = $this->purchase->envoyerBillet($transaction, $v['email'] ?? null);
+        $transaction->log('email_requested', 'Renvoi du billet demandé depuis le back-office', [], $request->user());
+
+        return back()->with($ok ? 'success' : 'error', $ok ? 'Envoi du billet programmé.' : 'Aucune adresse email pour cette commande.');
+    }
+
+    /**
+     * Enregistre un remboursement effectué HORS plateforme (Mobile Money, espèces…).
+     * Aucun remboursement n'est déclenché chez le fournisseur : l'action le dit clairement,
+     * exige une référence et un motif, annule le billet et remet les places en vente.
+     */
+    public function markAsRefunded(Request $request, Transaction $transaction): RedirectResponse
+    {
+        $v = $request->validate([
+            'refund_reference' => 'required|string|max:120',
+            'refund_reason' => 'required|string|max:500',
+            'remettre_en_vente' => 'nullable|boolean',
+            'confirmation' => ['required', Rule::in([$transaction->reference])],
+        ], [
+            'confirmation.in' => 'Recopiez exactement la référence de la commande pour confirmer.',
+        ]);
+
+        if (! $transaction->isPaid()) {
+            return back()->with('error', 'Seule une commande payée peut être marquée comme remboursée.');
+        }
+
+        $billet = $transaction->billet;
+        if ($billet && $billet->entreesConsommees() > 0) {
+            return back()->with('error', 'Remboursement refusé : '.$billet->entreesConsommees().' entrée(s) déjà utilisée(s) au scan.');
+        }
+
+        DB::transaction(function () use ($transaction, $billet, $v, $request) {
+            $transaction->update([
+                'statut' => TransactionStatut::REMBOURSE,
+                'refunded_at' => now(),
+                'refunded_by' => $request->user()->id,
+                'refund_reference' => $v['refund_reference'],
+                'refund_reason' => $v['refund_reason'],
+            ]);
+
+            $billet?->update(['statut' => BilletStatut::ANNULE, 'quantite_fictif' => 0]);
+
+            if ($request->boolean('remettre_en_vente')) {
+                $transaction->evenement?->tarifs()->where('type_billet_id', $transaction->type_billet_id)
+                    ->lockForUpdate()->first()?->increment('nombre_billet', (int) $transaction->nombre_billet);
+            }
+
+            $transaction->log('refunded', 'Remboursement hors plateforme enregistré (réf. '.$v['refund_reference'].') — billet annulé', [
+                'motif' => $v['refund_reason'],
+                'places_remises_en_vente' => $request->boolean('remettre_en_vente'),
+            ], $request->user());
+        });
+
+        return back()->with('success', 'Remboursement enregistré. Le billet est désormais refusé au scan.');
     }
 }

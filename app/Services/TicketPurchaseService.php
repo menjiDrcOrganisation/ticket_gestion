@@ -1,0 +1,564 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\BilletStatut;
+use App\Enums\TransactionStatut;
+use App\Exceptions\PurchaseException;
+use App\Jobs\RegenerateTicketPdfJob;
+use App\Jobs\SendTicketEmailJob;
+use App\Models\Billet;
+use App\Models\Evenement;
+use App\Models\EvenementTypeBillet;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Services\Payments\PaymentGatewayManager;
+use App\Services\Payments\PaymentVerification;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Processus d'achat officiel et unique de Kimia Tickets.
+ *
+ *  1. initier()          : contrôle de l'événement, réservation du stock, création de la transaction
+ *  2. demarrerPaiement() : push Mobile Money via la passerelle (MaishaPay, FlexPay…)
+ *  3. handleCallback()   : callback authentifié → confirmation auprès du fournisseur (reconcile)
+ *  4. confirmer()        : création idempotente du billet, PDF, envoi par email
+ *
+ * Les places sont réservées dès l'initiation et libérées si le paiement échoue ou expire.
+ */
+class TicketPurchaseService
+{
+    public function __construct(
+        private readonly ExchangeRateService $exchangeRate,
+        private readonly PaymentGatewayManager $gateways,
+        private readonly TicketPdfService $pdf,
+    ) {}
+
+    // ------------------------------------------------------------------ 1. Initiation
+
+    public function initier(array $data): Transaction
+    {
+        $quantite = (int) $data['nombre_reel'];
+        $gatewayName = $data['passerelle'] ?? config('kimia.payments.default');
+        $this->gateways->driver($gatewayName); // valide la passerelle
+
+        return DB::transaction(function () use ($data, $quantite, $gatewayName) {
+            /** @var Evenement|null $evenement */
+            $evenement = Evenement::lockForUpdate()->find($data['id_evenement']);
+
+            if (! $evenement) {
+                throw new PurchaseException('Événement introuvable.', 404, 'event_not_found');
+            }
+            if (! $evenement->canSell()) {
+                throw new PurchaseException(
+                    $evenement->statut?->canSell() ? 'La vente est terminée pour cet événement.' : 'La vente est '.mb_strtolower($evenement->statut?->label() ?? 'fermée').' pour cet événement.',
+                    422,
+                    'sales_closed'
+                );
+            }
+
+            /** @var EvenementTypeBillet|null $tarif */
+            $tarif = EvenementTypeBillet::with('typeBillet')
+                ->where('evenement_id', $evenement->id)
+                ->where('type_billet_id', $data['type_billet'])
+                ->lockForUpdate()
+                ->first();
+
+            if (! $tarif) {
+                throw new PurchaseException('Catégorie de billet introuvable pour cet événement.', 404, 'ticket_type_not_found');
+            }
+            if ($tarif->nombre_billet < $quantite) {
+                throw new PurchaseException(
+                    $tarif->nombre_billet > 0 ? "Plus que {$tarif->nombre_billet} places dans cette catégorie." : 'Cette catégorie est épuisée.',
+                    422,
+                    'sold_out'
+                );
+            }
+
+            $unitaire = round($this->exchangeRate->convert((float) $tarif->prix_unitaire, (string) $tarif->devise, $data['devise']), 2);
+            $total = round($unitaire * $quantite, 2);
+
+            $tarif->decrement('nombre_billet', $quantite);
+
+            $transaction = Transaction::create([
+                'reference' => $this->generateReference(),
+                'montant' => $total,
+                'montant_unitaire' => $unitaire,
+                'nombre_billet' => $quantite,
+                'numero_telephone' => $data['numero_client'],
+                'nom_complet_client' => $data['nom_complet_client'],
+                'email_client' => $data['email_client'] ?? null,
+                'statut' => TransactionStatut::EN_ATTENTE,
+                'type' => 'paiement',
+                'methode_paiement' => strtoupper((string) $data['service']),
+                'gateway' => $gatewayName,
+                'devise' => $data['devise'],
+                'description' => 'Achat billet '.$evenement->nom,
+                'evenement_id' => $evenement->id,
+                'type_billet_id' => $tarif->type_billet_id,
+                'expires_at' => now()->addMinutes((int) config('kimia.reservation_minutes', 20)),
+                'stock_reserved_at' => now(),
+            ]);
+
+            $transaction->log('created', "Commande créée : {$quantite} × {$tarif->typeBillet?->nom_type}, {$transaction->montantFormate()}", [
+                'tarif' => (float) $tarif->prix_unitaire.' '.$tarif->devise,
+                'devise_client' => $data['devise'],
+            ]);
+            $transaction->log('stock_reserved', "{$quantite} place(s) réservée(s) jusqu'à ".$transaction->expires_at->format('H:i'));
+
+            return $transaction;
+        });
+    }
+
+    // ------------------------------------------------------------------ 2. Lancement du paiement
+
+    /** @return array{status:int, body:array} */
+    public function demarrerPaiement(string $reference): array
+    {
+        $transaction = DB::transaction(function () use ($reference) {
+            $tx = Transaction::where('reference', $reference)->lockForUpdate()->first();
+
+            if (! $tx) {
+                throw new PurchaseException('Transaction introuvable.', 404, 'not_found');
+            }
+            if ($tx->isPaid()) {
+                throw new PurchaseException('Cette commande est déjà payée.', 409, 'already_paid');
+            }
+            if (! $tx->statut->isPending() && $tx->statut !== TransactionStatut::ECHOUE) {
+                throw new PurchaseException('Cette commande n\'est plus payable. Recommence ton achat.', 422, 'not_payable');
+            }
+            if ($tx->statut === TransactionStatut::PAIEMENT_EN_COURS && $tx->payment_started_at?->gt(now()->subMinutes(2))) {
+                throw new PurchaseException('Un paiement est déjà en cours. Valide-le sur ton téléphone.', 409, 'active_payment');
+            }
+            if ($tx->expires_at?->isPast()) {
+                throw new PurchaseException('Commande expirée. Recommence ton achat.', 422, 'expired');
+            }
+            if (! $tx->hasReservedStock()) {
+                throw new PurchaseException('Les places de cette commande ont été libérées. Recommence ton achat.', 422, 'stock_released');
+            }
+
+            $tx->update(['statut' => TransactionStatut::PAIEMENT_EN_COURS, 'payment_started_at' => now(), 'failed_at' => null]);
+
+            return $tx;
+        });
+
+        $gateway = $this->gateways->driver($transaction->gateway);
+        $result = $gateway->initiate($transaction, $this->callbackUrl($gateway->name()));
+
+        if ($result->accepted) {
+            $transaction->update(['provider_reference' => $result->providerReference ?? $transaction->provider_reference]);
+            $transaction->log('payment_started', 'Demande de paiement envoyée au '.$transaction->methode_paiement.' du client via '.$gateway->name(), [
+                'provider_reference' => $result->providerReference,
+            ]);
+
+            return ['status' => 200, 'body' => [
+                'status' => true,
+                'pending' => true,
+                'message' => 'Valide le paiement sur ton téléphone.',
+                'transaction_reference' => $transaction->reference,
+            ]];
+        }
+
+        if ($result->uncertain) {
+            $transaction->log('payment_uncertain', 'Réponse fournisseur incertaine : en attente de confirmation', ['message' => $result->message]);
+
+            return ['status' => 202, 'body' => [
+                'status' => true,
+                'pending' => true,
+                'message' => 'Paiement en cours de traitement. Vérifie ton téléphone.',
+                'transaction_reference' => $transaction->reference,
+            ]];
+        }
+
+        $transaction->update(['statut' => TransactionStatut::ECHOUE, 'failed_at' => now()]);
+        $transaction->log('payment_rejected', 'Paiement refusé par le fournisseur', ['message' => $result->message]);
+
+        // La réservation est conservée jusqu'à expiration : le client peut réessayer.
+        return ['status' => 502, 'body' => [
+            'status' => false,
+            'message' => 'Le paiement n\'a pas pu être lancé. Vérifie ton numéro et ton solde, puis réessaie.',
+            'error' => $result->message,
+        ]];
+    }
+
+    // ------------------------------------------------------------------ 3. Callback
+
+    /** @return array{status:int, body:array} */
+    public function handleCallback(Request $request, ?string $gatewayHint = null): array
+    {
+        $payload = $request->all();
+
+        // Route historique sans passerelle dans l'URL : on cherche la référence selon chaque format connu.
+        $candidates = $gatewayHint ? [$gatewayHint] : array_unique(['maishapay', 'flexpay', ...PaymentGatewayManager::available()]);
+        $reference = null;
+        foreach ($candidates as $name) {
+            $hintGateway = $this->gateways->driver($name);
+            if ($reference = $hintGateway->callbackReference($payload)) {
+                break;
+            }
+        }
+
+        Log::info('Callback paiement reçu', [
+            'gateway' => $hintGateway->name(),
+            'reference' => $reference,
+            'statut_annonce' => $hintGateway->callbackStatus($payload),
+            'signature' => $request->hasHeader('X-Signature') || $request->hasHeader('X-Flexpay-Signature'),
+        ]);
+
+        if (! $reference) {
+            return ['status' => 422, 'body' => ['status' => false, 'message' => 'Référence transaction absente.']];
+        }
+
+        $transaction = Transaction::where('reference', $reference)->first();
+
+        if (! $transaction) {
+            return ['status' => 404, 'body' => ['status' => false, 'message' => 'Transaction introuvable.']];
+        }
+
+        $gateway = $this->gateways->driver($transaction->gateway);
+        $authentic = $gateway->isAuthenticCallback($request);
+
+        if ($authentic === false) {
+            $transaction->log('callback_rejected', 'Callback rejeté : signature invalide', ['ip' => $request->ip()]);
+
+            return ['status' => 401, 'body' => ['status' => false, 'message' => 'Signature invalide.']];
+        }
+
+        $transaction->log('callback_received', 'Callback reçu ('.$gateway->callbackStatus($payload).')', [
+            'signature' => $authentic === null ? 'non configurée' : 'valide',
+        ]);
+
+        if ($transaction->isPaid()) {
+            return ['status' => 200, 'body' => ['status' => true, 'message' => 'Transaction déjà traitée.']];
+        }
+
+        $transaction->update([
+            'callback_payload' => $this->sanitizePayload($payload),
+            'gateway_reference' => $payload['gatewayReference'] ?? $payload['transactionId'] ?? $payload['provider_reference'] ?? $transaction->gateway_reference,
+            'provider_reference' => $transaction->provider_reference ?? ($payload['orderNumber'] ?? null),
+        ]);
+
+        $fallback = null;
+        if (! $gateway->canVerify()) {
+            // Sans API de vérification, seul un callback signé (ou le mode local assoupli) fait foi.
+            if ($authentic === true || $this->relaxedLocal()) {
+                $fallback = new PaymentVerification(
+                    $gateway->callbackStatus($payload),
+                    isset($payload['amount']) ? (float) $payload['amount'] : null,
+                    isset($payload['currency']) ? strtoupper((string) $payload['currency']) : null,
+                );
+            }
+        }
+
+        $transaction = $this->reconcile($transaction->fresh(), 'callback', $fallback);
+
+        return match (true) {
+            $transaction->isPaid() => ['status' => 200, 'body' => [
+                'status' => true,
+                'message' => 'Paiement confirmé.',
+                'numero_commande' => $transaction->reference,
+                'statut' => $transaction->statut->value,
+            ]],
+            $transaction->statut === TransactionStatut::ECHOUE => ['status' => 200, 'body' => ['status' => false, 'message' => 'Paiement non abouti.']],
+            default => ['status' => 202, 'body' => ['status' => true, 'pending' => true, 'message' => 'Paiement en attente de confirmation fournisseur.']],
+        };
+    }
+
+    // ------------------------------------------------------------------ Réconciliation
+
+    /**
+     * Interroge le fournisseur et applique l'état réel. Utilisé par le callback et par la tâche planifiée
+     * (paiements dont le callback n'est jamais arrivé).
+     */
+    public function reconcile(Transaction $transaction, string $source = 'manual', ?PaymentVerification $fallback = null): Transaction
+    {
+        if ($transaction->isPaid() || $transaction->statut === TransactionStatut::REMBOURSE) {
+            return $transaction;
+        }
+
+        $gateway = $this->gateways->driver($transaction->gateway);
+        $verification = $gateway->canVerify() ? $gateway->verify($transaction) : $fallback;
+
+        if (! $verification || $verification->status === PaymentVerification::UNREACHABLE) {
+            $transaction->log('verification_unavailable', 'Confirmation fournisseur impossible pour le moment', [
+                'source' => $source,
+                'message' => $verification?->message ?? 'aucune API de vérification et callback non signé',
+            ]);
+
+            return $transaction;
+        }
+
+        $transaction->log('verified', 'Statut confirmé par le fournisseur : '.$verification->status, ['source' => $source]);
+
+        if ($verification->isFailed()) {
+            return $this->marquerEchec($transaction, 'Paiement refusé ou annulé chez le fournisseur.');
+        }
+
+        if (! $verification->isSuccess()) {
+            return $transaction;
+        }
+
+        if ($verification->amount !== null && abs($verification->amount - (float) $transaction->montant) > 0.01) {
+            $transaction->update(['statut' => TransactionStatut::ECHOUE, 'failed_at' => now()]);
+            $transaction->log('amount_mismatch', 'Montant payé incohérent : contrôle manuel requis', [
+                'attendu' => (float) $transaction->montant,
+                'recu' => $verification->amount,
+            ]);
+
+            return $transaction->fresh();
+        }
+
+        if ($verification->currency !== null && $verification->currency !== strtoupper((string) $transaction->devise)) {
+            $transaction->update(['statut' => TransactionStatut::ECHOUE, 'failed_at' => now()]);
+            $transaction->log('currency_mismatch', 'Devise payée incohérente : contrôle manuel requis', [
+                'attendue' => $transaction->devise,
+                'recue' => $verification->currency,
+            ]);
+
+            return $transaction->fresh();
+        }
+
+        return $this->confirmer($transaction, $verification->providerReference);
+    }
+
+    // ------------------------------------------------------------------ 4. Confirmation & billet
+
+    public function confirmer(Transaction $transaction, ?string $providerReference = null, ?User $by = null): Transaction
+    {
+        $billetCree = DB::transaction(function () use ($transaction, $providerReference, $by) {
+            $tx = Transaction::lockForUpdate()->findOrFail($transaction->id);
+
+            if ($tx->billet_id && $tx->isPaid()) {
+                return false;
+            }
+
+            if (! $tx->hasReservedStock()) {
+                // Paiement arrivé après libération des places : on honore l'achat et on signale la surréservation.
+                $tarif = EvenementTypeBillet::where('evenement_id', $tx->evenement_id)
+                    ->where('type_billet_id', $tx->type_billet_id)->lockForUpdate()->first();
+                $disponible = (int) ($tarif?->nombre_billet ?? 0);
+                $tarif?->update(['nombre_billet' => max(0, $disponible - (int) $tx->nombre_billet)]);
+                if ($disponible < (int) $tx->nombre_billet) {
+                    $tx->log('overbooking', 'Paiement tardif confirmé alors que le stock était épuisé : surréservation à arbitrer', [
+                        'disponible' => $disponible,
+                    ], $by);
+                }
+                $tx->stock_reserved_at = now();
+                $tx->stock_released_at = null;
+            }
+
+            $billet = $tx->billet_id ? Billet::withTrashed()->find($tx->billet_id) : null;
+
+            if (! $billet) {
+                $billet = Billet::create([
+                    'nom_auteur' => $tx->nom_complet_client,
+                    'numero' => $tx->numero_telephone,
+                    'email' => $tx->email_client,
+                    'billetImage' => null,
+                    'code_billet' => Billet::generateCode(),
+                    'evenement_id' => $tx->evenement_id,
+                    'type_billet_id' => $tx->type_billet_id,
+                    'quantite' => $tx->nombre_billet,
+                    'quantite_fictif' => $tx->nombre_billet,
+                    'statut' => BilletStatut::VALIDE,
+                    'date_achat' => now(),
+                ]);
+            }
+
+            $tx->fill([
+                'billet_id' => $billet->id,
+                'statut' => TransactionStatut::PAYE_SANS_BILLET,
+                'paid_at' => $tx->paid_at ?? now(),
+                'failed_at' => null,
+                'gateway_reference' => $providerReference ?? $tx->gateway_reference,
+            ])->save();
+
+            $tx->log('paid', 'Paiement confirmé — billet '.$billet->code_billet.' émis', [], $by);
+
+            return true;
+        });
+
+        $transaction = $transaction->fresh(['billet']);
+
+        if ($billetCree || ! $transaction->billet?->billetImage) {
+            $this->genererPdf($transaction);
+        }
+
+        if ($billetCree) {
+            $this->envoyerBillet($transaction);
+            $this->notifierAchat($transaction);
+        }
+
+        return $transaction->fresh(['billet']);
+    }
+
+    /**
+     * Confirmation d'achat par SMS (module de notifications) : l'email est déjà couvert par l'envoi du billet PDF.
+     */
+    private function notifierAchat(Transaction $transaction): void
+    {
+        try {
+            app(NotificationDispatchService::class)->createCampaign([
+                'name' => 'Confirmation d’achat de billet',
+                'subject' => 'Confirmation de votre achat - '.($transaction->evenement?->nom ?? 'événement'),
+                'message' => sprintf(
+                    'Kimia Ticket : paiement confirmé pour « %s ». %s billet(s), code %s. Ton billet : %s',
+                    $transaction->evenement?->nom ?? 'événement',
+                    $transaction->nombre_billet,
+                    $transaction->billet?->code_billet,
+                    \Illuminate\Support\Facades\URL::signedRoute('billets.public', ['code' => $transaction->billet?->code_billet])
+                ),
+                'channels' => ['sms'],
+                'trigger' => 'purchase',
+                'event_id' => $transaction->evenement_id,
+                'source_key' => 'purchase-'.$transaction->reference,
+            ], [[
+                'name' => $transaction->nom_complet_client,
+                'email' => $transaction->email_client,
+                'phone' => $transaction->numero_telephone,
+            ]]);
+        } catch (Throwable $e) {
+            Log::error('Échec de la notification de confirmation d’achat', ['transaction_id' => $transaction->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    public function genererPdf(Transaction $transaction): bool
+    {
+        try {
+            $this->pdf->generateForTransaction($transaction);
+            $transaction->update(['statut' => TransactionStatut::PAYE]);
+            $transaction->log('ticket_generated', 'Billet PDF généré');
+
+            return true;
+        } catch (Throwable $e) {
+            $transaction->update(['statut' => TransactionStatut::PAYE_SANS_BILLET]);
+            $transaction->log('ticket_generation_failed', 'Échec de génération du PDF : nouvelle tentative programmée', ['error' => Str::limit($e->getMessage(), 200)]);
+            Log::error('Génération billet en échec', ['reference' => $transaction->reference, 'error' => $e->getMessage()]);
+            RegenerateTicketPdfJob::dispatch($transaction->id)->delay(now()->addMinute());
+
+            return false;
+        }
+    }
+
+    public function envoyerBillet(Transaction $transaction, ?string $email = null): bool
+    {
+        if ($email) {
+            $transaction->update(['email_client' => $email]);
+            $transaction->billet?->update(['email' => $email]);
+        }
+
+        if (! $transaction->fresh()->email_client) {
+            return false;
+        }
+
+        SendTicketEmailJob::dispatch($transaction->id);
+
+        return true;
+    }
+
+    // ------------------------------------------------------------------ Échec, expiration, stock
+
+    public function marquerEchec(Transaction $transaction, string $raison): Transaction
+    {
+        DB::transaction(function () use ($transaction, $raison) {
+            $tx = Transaction::lockForUpdate()->find($transaction->id);
+            if (! $tx || $tx->isPaid()) {
+                return;
+            }
+            $tx->update(['statut' => TransactionStatut::ECHOUE, 'failed_at' => now()]);
+            $tx->log('failed', $raison);
+            $this->libererStock($tx, 'échec du paiement');
+        });
+
+        return $transaction->fresh();
+    }
+
+    public function libererStock(Transaction $tx, string $raison): void
+    {
+        if (! $tx->hasReservedStock() || $tx->isPaid()) {
+            return;
+        }
+
+        EvenementTypeBillet::where('evenement_id', $tx->evenement_id)
+            ->where('type_billet_id', $tx->type_billet_id)
+            ->lockForUpdate()
+            ->first()
+            ?->increment('nombre_billet', (int) $tx->nombre_billet);
+
+        $tx->update(['stock_released_at' => now()]);
+        $tx->log('stock_released', "{$tx->nombre_billet} place(s) remise(s) en vente ({$raison})");
+    }
+
+    /** Commandes non payées dont la réservation est dépassée. */
+    public function expirerCommandes(int $graceMinutes = 10): int
+    {
+        $count = 0;
+
+        Transaction::whereIn('statut', [TransactionStatut::EN_ATTENTE->value, TransactionStatut::PAIEMENT_EN_COURS->value, TransactionStatut::ECHOUE->value])
+            ->whereNull('stock_released_at')
+            ->whereNotNull('stock_reserved_at')
+            ->where('expires_at', '<', now()->subMinutes($graceMinutes))
+            ->orderBy('id')
+            ->each(function (Transaction $tx) use (&$count) {
+                if ($tx->statut === TransactionStatut::PAIEMENT_EN_COURS) {
+                    $tx = $this->reconcile($tx, 'expiration');
+                    if ($tx->isPaid()) {
+                        return;
+                    }
+                }
+
+                DB::transaction(function () use ($tx) {
+                    $locked = Transaction::lockForUpdate()->find($tx->id);
+                    if ($locked->isPaid()) {
+                        return;
+                    }
+                    if ($locked->statut !== TransactionStatut::ECHOUE) {
+                        $locked->update(['statut' => TransactionStatut::EXPIRE]);
+                        $locked->log('expired', 'Commande expirée sans paiement confirmé');
+                    }
+                    $this->libererStock($locked, 'réservation expirée');
+                });
+                $count++;
+            });
+
+        return $count;
+    }
+
+    // ------------------------------------------------------------------ Outils
+
+    public function callbackUrl(string $gateway): string
+    {
+        $path = route('transactions.callback.gateway', ['gateway' => $gateway], false);
+        $base = rtrim((string) config('kimia.payments.callback_base_url'), '/');
+
+        return $base !== '' ? $base.$path : url($path);
+    }
+
+    private function relaxedLocal(): bool
+    {
+        return app()->environment('local') && (bool) config('kimia.payments.relaxed_local_callback');
+    }
+
+    private function generateReference(): string
+    {
+        do {
+            $ref = 'CMD-'.now()->format('ymd').'-'.strtoupper(Str::random(10));
+        } while (Transaction::where('reference', $ref)->exists());
+
+        return $ref;
+    }
+
+    /** On ne conserve pas les données personnelles ni les secrets du payload brut. */
+    private function sanitizePayload(array $payload): array
+    {
+        $keep = ['transactionReference', 'reference', 'transactionStatus', 'status', 'code', 'message',
+            'amount', 'currency', 'orderNumber', 'provider_reference', 'providerReference', 'gatewayReference',
+            'transactionId', 'channel', 'createdAt'];
+
+        return array_intersect_key($payload, array_flip($keep));
+    }
+}

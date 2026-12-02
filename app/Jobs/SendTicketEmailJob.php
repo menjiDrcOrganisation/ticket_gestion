@@ -1,0 +1,55 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Mail\BilletAcheteMail;
+use App\Models\Transaction;
+use App\Services\TicketPdfService;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Throwable;
+
+/** Envoie le billet (PDF en pièce jointe + lien mobile) à l'acheteur et trace chaque tentative. */
+class SendTicketEmailJob implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 3;
+
+    /** @var array<int, int> */
+    public array $backoff = [60, 300, 1800];
+
+    public function __construct(public int $transactionId) {}
+
+    public function handle(TicketPdfService $pdf): void
+    {
+        $transaction = Transaction::with(['billet', 'evenement'])->find($this->transactionId);
+
+        if (! $transaction || ! $transaction->isPaid() || ! $transaction->billet || ! $transaction->email_client) {
+            return;
+        }
+
+        if (! $transaction->billet->billetImage || ! Storage::disk('public')->exists($transaction->billet->billetImage)) {
+            $pdf->generateForTransaction($transaction);
+            $transaction->refresh();
+        }
+
+        $transaction->increment('ticket_email_attempts');
+
+        try {
+            Mail::to($transaction->email_client, $transaction->nom_complet_client)
+                ->send(new BilletAcheteMail($transaction));
+        } catch (Throwable $e) {
+            $transaction->update(['ticket_email_error' => Str::limit($e->getMessage(), 250)]);
+            $transaction->log('email_failed', 'Échec d\'envoi du billet à '.$transaction->email_client, ['error' => Str::limit($e->getMessage(), 200)]);
+
+            throw $e;
+        }
+
+        $transaction->update(['ticket_email_sent_at' => now(), 'ticket_email_error' => null]);
+        $transaction->log('email_sent', 'Billet envoyé par email à '.$transaction->email_client);
+    }
+}

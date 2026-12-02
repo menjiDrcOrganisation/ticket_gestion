@@ -11,14 +11,17 @@ use Illuminate\Support\Str;
  */
 class UserFactory extends Factory
 {
+    protected static ?string $password = null;
+
     public function definition(): array
     {
         return [
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
-            'role' => fake()->randomElement(['admin', 'organisateur', 'scanneur']),
-            'password' => Hash::make('password'), // mot de passe par défaut
+            'role' => 'organisateur',
+            'actif' => true,
+            'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
         ];
     }

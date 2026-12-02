@@ -2,19 +2,28 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Builder;
+use App\Enums\BilletStatut;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 
+/**
+ * Un billet = un achat. `quantite` = nombre d'entrées achetées,
+ * `quantite_fictif` = nombre d'entrées encore disponibles au scan.
+ */
 class Billet extends Model
 {
-    /** @use HasFactory<\Database\Factories\BilletFactory> */
-    use HasFactory;
+    use HasFactory, SoftDeletes;
+
+    public const STATUT_VALIDE = 'valide';
+
+    public const STATUT_UTILISE = 'utilisee';
 
     public const STATUT_ANNULE = 'annule';
-
-    private static ?string $billetImageColumn = null;
 
     protected $fillable = [
         'date_achat',
@@ -22,7 +31,6 @@ class Billet extends Model
         'numero',
         'email',
         'billetImage',
-        'billet_image',
         'code_billet',
         'statut',
         'quantite',
@@ -31,77 +39,83 @@ class Billet extends Model
         'type_billet_id',
     ];
 
-    public function getBilletImageAttribute($value)
+    protected function casts(): array
     {
-        if (! empty($value)) {
-            return $value;
-        }
-
-        return $this->attributes['billet_image'] ?? null;
+        return [
+            'statut' => BilletStatut::class,
+            'date_achat' => 'datetime',
+            'quantite' => 'integer',
+            'quantite_fictif' => 'integer',
+        ];
     }
 
-    public function setBilletImageAttribute($value): void
+    /** Code non devinable : KT- + 12 caractères (alphabet sans caractères ambigus). */
+    public static function generateCode(): string
     {
-        $column = $this->resolveBilletImageColumn();
-        $this->attributes[$column] = $value;
+        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        do {
+            $code = 'KT-';
+            for ($i = 0; $i < 12; $i++) {
+                $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+        } while (static::withTrashed()->where('code_billet', $code)->exists());
+
+        return $code;
     }
 
-    private function resolveBilletImageColumn(): string
+    public function evenement(): BelongsTo
     {
-        if (self::$billetImageColumn !== null) {
-            return self::$billetImageColumn;
-        }
-
-        self::$billetImageColumn = Schema::hasColumn('billets', 'billetImage')
-            ? 'billetImage'
-            : 'billet_image';
-
-        return self::$billetImageColumn;
+        return $this->belongsTo(Evenement::class)->withTrashed();
     }
 
-    public function evenement()
-    {
-        return $this->belongsTo(Evenement::class);
-    }
-
-    public function type_billet()
+    public function type_billet(): BelongsTo
     {
         return $this->belongsTo(TypeBillet::class);
     }
 
-    public function evenementTypeBilletRelation()
+    public function transaction(): HasOne
     {
-        return $this->hasOne(EvenementTypeBillet::class, 'type_billet_id', 'type_billet_id');
+        return $this->hasOne(Transaction::class)->latestOfMany();
     }
 
-    public function evenementTypeBillet()
-    {
-        return $this->evenementTypeBilletRelation()
-            ->where('evenement_id', $this->evenement_id)
-            ->first();
-    }
-
-    public function transactions()
+    public function transactions(): HasMany
     {
         return $this->hasMany(Transaction::class);
     }
 
+    public function scans(): HasMany
+    {
+        return $this->hasMany(Scan::class);
+    }
+
+    /** Tarif de la catégorie pour l'événement du billet. */
+    public function tarif(): ?EvenementTypeBillet
+    {
+        return EvenementTypeBillet::where('evenement_id', $this->evenement_id)
+            ->where('type_billet_id', $this->type_billet_id)
+            ->first();
+    }
+
     public function estAnnule(): bool
     {
-        return $this->statut === self::STATUT_ANNULE;
+        return $this->statut === BilletStatut::ANNULE;
     }
 
-    /**
-     * Indique si toutes les entrées de ce billet ont déjà été utilisées.
-     */
-    public function estEntierementUtilise(): bool
+    public function entreesConsommees(): int
     {
-        return $this->statut === 'utilisee'
-            || (int) $this->quantite_fictif <= 0;
+        return max(0, (int) $this->quantite - (int) $this->quantite_fictif);
     }
 
-    public function scopeNonAnnules(Builder $query): Builder
+    /** Référence courte imprimée sur le billet (N° 000247). */
+    public function numeroAffiche(): string
     {
-        return $query->where('statut', '!=', self::STATUT_ANNULE);
+        return str_pad((string) $this->id, 6, '0', STR_PAD_LEFT);
+    }
+
+    public function pdfFilename(): string
+    {
+        $nom = Str::slug((string) ($this->nom_auteur ?: 'billet'), '_') ?: 'billet';
+
+        return "billet_kimia_{$nom}_{$this->code_billet}.pdf";
     }
 }

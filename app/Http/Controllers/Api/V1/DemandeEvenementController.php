@@ -4,58 +4,41 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreDemandeEvenementApiRequest;
+use App\Mail\DemandeEvent;
 use App\Models\DemandeEvenement;
-use App\Rules\FichierTeleverse;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Mail;
 
 class DemandeEvenementController extends Controller
 {
-    public function storeDemande(StoreDemandeEvenementApiRequest $request)
+    public function storeDemande(StoreDemandeEvenementApiRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'nom_evenement' => 'required|string|max:255',
+        $validated = $request->validated();
 
-            'contact_organisateur' => [
-                'required',
-                'string',
-                'max:255',
-                function ($attribute, $value, $fail) {
-                    $isEmail = filter_var($value, FILTER_VALIDATE_EMAIL);
-
-                    // Exemple : +243812345678, 0812345678, 081 234 56 78
-                    $isPhone = preg_match('/^\+?[0-9][0-9\s\-]{7,20}$/', $value);
-
-                    if (! $isEmail && ! $isPhone) {
-                        $fail('Le contact doit être un numéro de téléphone ou une adresse email valide.');
-                    }
-                },
-            ],
-
-            'description' => 'required|string',
-            'type_evenement' => 'required|string|max:255',
-            'statut' => 'required|string|in:en_attente,valide,ferme',
-            'affiche' => ['nullable', new FichierTeleverse('affiche')],
-        ]);
-
-        // Upload affiche si existe
-        $affichePath = null;
-        if ($request->hasFile('affiche')) {
-            $affichePath = $request->file('affiche')->store('affiches', 'public');
-        }
-
-        // Création de la demande
         $demande = DemandeEvenement::create([
             'nom_evenement' => $validated['nom_evenement'],
             'contact_organisateur' => $validated['contact_organisateur'],
             'description' => $validated['description'],
             'type_evenement' => $validated['type_evenement'],
-            'affiche' => $affichePath,
-            'statut' => $validated['statut'],
+            'affiche' => $request->hasFile('affiche') ? $request->file('affiche')->store('affiches', 'public') : null,
+            // Une demande publique entre toujours « en attente » : le statut n'est jamais fixé par le client.
+            'statut' => 'en_attente',
         ]);
+
+        $admins = User::where('role', User::ROLE_ADMIN)->where('actif', true)->pluck('email')->all();
+        if ($admins !== []) {
+            try {
+                Mail::to($admins)->send(new DemandeEvent($demande));
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
 
         return response()->json([
             'success' => true,
-            'message' => 'Demande créée avec succès',
-            'data' => $demande,
+            'message' => 'Demande envoyée. L\'équipe Kimia Ticket vous recontacte rapidement.',
+            'data' => $demande->only(['id', 'nom_evenement', 'statut', 'created_at']),
         ], 201);
     }
 }
