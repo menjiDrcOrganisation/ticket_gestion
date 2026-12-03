@@ -1,266 +1,61 @@
-{{-- resources/views/admin/transactions/index.blade.php --}}
-
-@extends('layouts.main')
+@extends('layouts.backoffice')
 @section('title', 'Transactions')
-
+@section('breadcrumb', 'Pilotage · Transactions')
+@php use App\Enums\{Devise, TransactionStatut}; @endphp
 @section('content')
+<x-bo.page-header title="Transactions" subtitle="Toutes les commandes, de la réservation à l'émission du billet"/>
 
-@php
-    $statusOptions = [
-        'en_attente' => 'En attente',
-        'paiement_en_cours' => 'Paiement en cours',
-        'paye' => 'Payée',
-        'paye_sans_billet' => 'Payée (sans billet)',
-        'echoue' => 'Échouée',
-        'annulee' => 'Annulée',
-        // Valeurs legacy encore présentes dans certaines lignes historiques.
-        'completee' => 'Complétée (legacy)',
-        'echouee' => 'Échouée (legacy)',
-    ];
-
-    $statusStyles = [
-        'en_attente' => 'bg-amber-100 text-amber-700',
-        'paiement_en_cours' => 'bg-sky-100 text-sky-700',
-        'paye' => 'bg-emerald-100 text-emerald-700',
-        'paye_sans_billet' => 'bg-lime-100 text-lime-700',
-        'echoue' => 'bg-rose-100 text-rose-700',
-        'annulee' => 'bg-slate-200 text-slate-700',
-        'completee' => 'bg-emerald-100 text-emerald-700',
-        'echouee' => 'bg-rose-100 text-rose-700',
-    ];
-@endphp
-
-<div class="container mx-auto px-4 py-6">
-
-    <div class="flex items-center justify-between mb-6">
-        <h1 class="text-2xl font-bold">
-            Gestion des transactions
-        </h1>
-    </div>
-
-    {{-- Filtres --}}
-    <div class="bg-white shadow rounded-lg p-4 mb-6">
-
-        <form method="GET" action="{{ route('transactions.index') }}">
-
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-
-                {{-- Statut --}}
-                <div>
-                    <label class="block text-sm font-medium mb-1">
-                        Statut
-                    </label>
-
-                    <select
-                        name="statut"
-                        class="w-full border rounded-lg px-3 py-2"
-                    >
-                        <option value="">Tous</option>
-
-                        @foreach($statusOptions as $statusValue => $statusLabel)
-                            <option value="{{ $statusValue }}" @selected(request('statut') == $statusValue)>
-                                {{ $statusLabel }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-
-                {{-- Email --}}
-                <div>
-                    <label class="block text-sm font-medium mb-1">
-                        Email
-                    </label>
-
-                    <input
-                        type="text"
-                        name="email"
-                        value="{{ request('email') }}"
-                        placeholder="client@email.com"
-                        class="w-full border rounded-lg px-3 py-2"
-                    >
-                </div>
-
-                {{-- Référence --}}
-                <div>
-                    <label class="block text-sm font-medium mb-1">
-                        Référence
-                    </label>
-
-                    <input
-                        type="text"
-                        name="reference"
-                        value="{{ request('reference') }}"
-                        placeholder="TRX-XXXX"
-                        class="w-full border rounded-lg px-3 py-2"
-                    >
-                </div>
-
-                {{-- Date début --}}
-                <div>
-                    <label class="block text-sm font-medium mb-1">
-                        Date début
-                    </label>
-
-                    <input
-                        type="date"
-                        name="date_debut"
-                        value="{{ request('date_debut') }}"
-                        class="w-full border rounded-lg px-3 py-2"
-                    >
-                </div>
-
-                {{-- Date fin --}}
-                <div>
-                    <label class="block text-sm font-medium mb-1">
-                        Date fin
-                    </label>
-
-                    <input
-                        type="date"
-                        name="date_fin"
-                        value="{{ request('date_fin') }}"
-                        class="w-full border rounded-lg px-3 py-2"
-                    >
-                </div>
-
-            </div>
-
-            <div class="mt-4 flex gap-3">
-
-                <button
-                    type="submit"
-                    class="bg-blue-600 text-white px-4 py-2 rounded-lg"
-                >
-                    Rechercher
-                </button>
-
-                <a
-                    href="{{ route('transactions.index') }}"
-                    class="bg-gray-200 px-4 py-2 rounded-lg"
-                >
-                    Réinitialiser
-                </a>
-
-            </div>
-
-        </form>
-
-    </div>
-
-    {{-- Messages --}}
-    @if(session('success'))
-        <div class="bg-green-100 text-green-700 px-4 py-3 rounded mb-4">
-            {{ session('success') }}
+<div class="mb-5 grid gap-4 sm:grid-cols-3">
+    <x-bo.stat accent label="Encaissé CDF (filtre courant)" :value="Devise::CDF->format($totaux['CDF']->total ?? 0)" :hint="($totaux['CDF']->n ?? 0) . ' commandes payées'"/>
+    <x-bo.stat label="Encaissé USD (filtre courant)" :value="Devise::USD->format($totaux['USD']->total ?? 0)" :hint="($totaux['USD']->n ?? 0) . ' commandes payées'"/>
+    <div class="card p-5">
+        <p class="text-sm font-medium text-ink-muted">Par statut</p>
+        <div class="mt-3 flex flex-wrap gap-1.5">
+            @foreach(TransactionStatut::cases() as $s)
+                @if($compteurs[$s->value] ?? 0)
+                    <a href="{{ request()->fullUrlWithQuery(['statut' => $s->value, 'page' => null]) }}" class="badge-{{ $s->tone() }} hover:opacity-80">{{ $s->label() }} · {{ $compteurs[$s->value] }}</a>
+                @endif
+            @endforeach
         </div>
-    @endif
-
-    @if(session('error'))
-        <div class="bg-red-100 text-red-700 px-4 py-3 rounded mb-4">
-            {{ session('error') }}
-        </div>
-    @endif
-
-    {{-- Tableau --}}
-    <x-app-table minWidth="1120px" tableClass="[&>tbody>tr:hover]:bg-slate-50" stickyHeader="true">
-        <x-slot:head>
-            <tr>
-                <x-app-th>#</x-app-th>
-                <x-app-th>Référence</x-app-th>
-                <x-app-th>Client</x-app-th>
-                <x-app-th>Montant</x-app-th>
-                <x-app-th>Téléphone</x-app-th>
-                <x-app-th>Statut</x-app-th>
-                <x-app-th>Paiement</x-app-th>
-                <x-app-th>Date</x-app-th>
-                <x-app-th align="center">Actions</x-app-th>
-            </tr>
-        </x-slot:head>
-
-        <x-slot:body>
-            @forelse($transactions as $transaction)
-                <tr class="transition">
-                    <x-app-td>{{ ($transactions->firstItem() ?? 0) + $loop->index }}</x-app-td>
-                    <x-app-td class="font-medium">{{ $transaction->reference }}</x-app-td>
-                    <x-app-td>
-                        {{ $transaction->nom_complet_client ?? $transaction->billet?->nom_auteur ?? '—' }}
-                    </x-app-td>
-                    <x-app-td :nowrap="true">
-                        {{ number_format($transaction->montant, 2, ',', ' ') }}
-                        {{ $transaction->devise }}
-                    </x-app-td>
-                    <x-app-td :nowrap="true">{{ $transaction->numero_telephone }}</x-app-td>
-                    <x-app-td>
-                        @php
-                            $statusValue = (string) $transaction->statut;
-                            $statusLabel = $statusOptions[$statusValue] ?? ucfirst(str_replace('_', ' ', $statusValue));
-                            $statusClass = $statusStyles[$statusValue] ?? 'bg-gray-100 text-gray-700';
-                        @endphp
-
-                        <span class="px-2 py-1 rounded text-xs {{ $statusClass }}">
-                            {{ $statusLabel }}
-                        </span>
-                    </x-app-td>
-                    <x-app-td :nowrap="true">{{ $transaction->methode_paiement }}</x-app-td>
-                    <x-app-td :nowrap="true">{{ $transaction->created_at->format('d/m/Y H:i') }}</x-app-td>
-                    <x-app-td align="center">
-                        <div class="flex justify-center gap-2">
-                            {{-- Voir --}}
-                            <a
-                                href="{{ route('transactions.show', $transaction->id) }}"
-                                class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-sm"
-                            >
-                                Voir
-                            </a>
-
-                            {{-- Génération manuelle --}}
-                            @if(!$transaction->billet_id)
-                                <form
-                                    action="{{ route('transactions.force-generate', $transaction->id) }}"
-                                    method="POST"
-                                >
-                                    @csrf
-
-                                    <button
-                                        type="submit"
-                                        class="bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded text-sm"
-                                    >
-                                        Forcer
-                                    </button>
-                                </form>
-                            @endif
-
-                            {{-- Remboursement --}}
-                            <form
-                                action="{{ route('transactions.refund', $transaction->id) }}"
-                                method="POST"
-                            >
-                                @csrf
-
-                                <button
-                                    type="submit"
-                                    class="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-sm"
-                                >
-                                    Rembourser
-                                </button>
-                            </form>
-                        </div>
-                    </x-app-td>
-                </tr>
-            @empty
-                <tr>
-                    <td colspan="9" class="text-center py-6 text-gray-500">
-                        Aucune transaction trouvée.
-                    </td>
-                </tr>
-            @endforelse
-        </x-slot:body>
-    </x-app-table>
-
-    {{-- Pagination --}}
-    <div class="mt-6">
-        {{ $transactions->links() }}
     </div>
-
 </div>
 
+<div class="card">
+    <x-bo.filters>
+        <div class="min-w-[220px] flex-1"><label class="label">Recherche</label>
+            <input name="q" value="{{ request('q') }}" class="input" placeholder="Référence, client, téléphone, email, code billet…"></div>
+        <x-bo.select name="statut" label="Statut" :options="TransactionStatut::options()" :value="request('statut')" placeholder="Tous" class="w-44"/>
+        <x-bo.select name="evenement_id" label="Événement" :options="$evenements->pluck('nom', 'id')" :value="request('evenement_id')" placeholder="Tous" class="w-52"/>
+        <x-bo.select name="devise" label="Devise" :options="['CDF' => 'CDF', 'USD' => 'USD']" :value="request('devise')" placeholder="Toutes" class="w-28"/>
+        <x-bo.select name="gateway" label="Passerelle" :options="['maishapay' => 'MaishaPay', 'flexpay' => 'FlexPay']" :value="request('gateway')" placeholder="Toutes" class="w-36"/>
+        <div><label class="label">Du</label><input type="date" name="date_debut" value="{{ request('date_debut') }}" class="input"></div>
+        <div><label class="label">Au</label><input type="date" name="date_fin" value="{{ request('date_fin') }}" class="input"></div>
+    </x-bo.filters>
+
+    <div class="overflow-x-auto">
+        <table class="table">
+            <thead><tr><th>Commande</th><th>Client</th><th>Événement</th><th class="text-right">Montant</th><th>Paiement</th><th>Statut</th><th>Billet</th></tr></thead>
+            <tbody>
+            @forelse($transactions as $t)
+                <tr class="cursor-pointer" onclick="window.location='{{ route('transactions.show', $t) }}'">
+                    <td><span class="font-mono text-xs font-semibold">{{ $t->reference }}</span><div class="text-xs text-ink-muted">{{ $t->created_at->format('d/m/Y H:i') }}</div></td>
+                    <td><div class="max-w-[180px] truncate font-medium">{{ $t->nom_complet_client }}</div><div class="text-xs text-ink-muted">{{ $t->numero_telephone }}</div></td>
+                    <td><div class="max-w-[200px] truncate">{{ $t->evenement?->nom }}</div><div class="text-xs text-ink-muted">{{ $t->nombre_billet }} × {{ $t->typeBillet?->nom_type }}</div></td>
+                    <td class="whitespace-nowrap text-right font-semibold">{{ $t->montantFormate() }}</td>
+                    <td class="text-xs"><div class="font-medium">{{ $t->methode_paiement }}</div><div class="text-ink-muted">{{ ucfirst((string) $t->gateway) }}</div></td>
+                    <td><x-bo.status :value="$t->statut"/></td>
+                    <td class="text-xs">
+                        @if($t->billet)<span class="font-mono">{{ $t->billet->code_billet }}</span>
+                            <div class="{{ $t->ticket_email_sent_at ? 'text-success' : 'text-ink-muted' }}">{{ $t->ticket_email_sent_at ? 'Email envoyé' : ($t->email_client ? 'Email en attente' : 'Sans email') }}</div>
+                        @else <span class="text-ink-muted">—</span> @endif
+                    </td>
+                </tr>
+            @empty
+                <tr><td colspan="7"><x-bo.empty title="Aucune transaction" icon="banknotes">Modifiez les filtres pour élargir la recherche.</x-bo.empty></td></tr>
+            @endforelse
+            </tbody>
+        </table>
+    </div>
+    {{ $transactions->links() }}
+</div>
 @endsection

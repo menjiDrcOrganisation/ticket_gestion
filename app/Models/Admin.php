@@ -4,19 +4,16 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Admin extends Model
 {
-    /** @use HasFactory<\Database\Factories\AdminFactory> */
     use HasFactory;
-    
-    protected     $fillable = [
-       'telephone', 
-       'user_id'
-    ];
 
-      function user()
+    protected $fillable = ['telephone', 'user_id'];
+
+    public function user(): BelongsTo
     {
-        return $this->hasOne(User::class, ' id', 'user_id');
-    }  
+        return $this->belongsTo(User::class);
+    }
 }

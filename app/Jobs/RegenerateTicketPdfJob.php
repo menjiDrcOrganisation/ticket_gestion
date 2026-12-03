@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Enums\TransactionStatut;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TicketPdfService;
@@ -16,65 +17,45 @@ class RegenerateTicketPdfJob implements ShouldQueue
 
     public int $tries = 3;
 
-    public function __construct(public int $transactionId)
-    {
-    }
+    /** @var array<int, int> */
+    public array $backoff = [60, 300, 900];
+
+    public function __construct(public int $transactionId) {}
 
     public function handle(TicketPdfService $ticketPdfService): void
     {
-        $transaction = Transaction::with(['billet', 'evenement', 'typeBillet'])->find($this->transactionId);
+        $transaction = Transaction::with('billet')->find($this->transactionId);
 
-        if (!$transaction || !$transaction->billet) {
+        if (! $transaction || ! $transaction->billet || ! $transaction->isPaid()) {
             return;
         }
 
-        if (!empty($transaction->billet->billetImage)) {
-            return;
+        $ticketPdfService->generateForTransaction($transaction);
+        $transaction->update(['statut' => TransactionStatut::PAYE]);
+        $transaction->log('ticket_generated', 'Billet PDF généré (nouvelle tentative)');
+
+        if ($transaction->email_client && ! $transaction->ticket_email_sent_at) {
+            SendTicketEmailJob::dispatch($transaction->id);
         }
-
-        $ticketPdfService->generate(
-            $transaction->billet,
-            (float) $transaction->montant_unitaire,
-            $transaction->devise,
-            (float) $transaction->montant,
-            $transaction->reference
-        );
-
-        $transaction->update([
-            'statut' => 'paye',
-        ]);
     }
 
     public function failed(?\Throwable $exception): void
     {
         $transaction = Transaction::find($this->transactionId);
+        $transaction?->log('ticket_generation_failed', 'Génération du PDF en échec après 3 tentatives : action manuelle requise');
 
-        if ($transaction) {
-            $transaction->update([
-                'statut' => 'paye_sans_billet',
-            ]);
+        $emails = User::where('role', User::ROLE_ADMIN)->where('actif', true)->pluck('email')->filter()->all();
+
+        if ($emails !== []) {
+            try {
+                Mail::to($emails)->send(new \App\Mail\TicketGenerationFailedMail($transaction?->reference));
+            } catch (\Throwable $e) {
+                report($e);
+            }
         }
 
-        $emails = User::whereHas('admin')
-            ->whereNotNull('email')
-            ->pluck('email')
-            ->filter()
-            ->values()
-            ->all();
-
-        if (!empty($emails)) {
-            Mail::raw(
-                'Echec de generation du billet PDF apres 3 tentatives. Reference transaction: '
-                    . ($transaction?->reference ?? 'N/A'),
-                function ($message) use ($emails): void {
-                    $message->to($emails)->subject('Alerte: generation billet en echec');
-                }
-            );
-        }
-
-        Log::error('Echec de regeneration du billet PDF apres 3 tentatives.', [
+        Log::error('Échec définitif de génération du billet PDF', [
             'transaction_id' => $this->transactionId,
-            'reference' => $transaction?->reference,
             'error' => $exception?->getMessage(),
         ]);
     }

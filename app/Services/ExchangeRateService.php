@@ -2,34 +2,47 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class ExchangeRateService
 {
+    /** Taux USD → CDF, mis en cache (évite un appel réseau à chaque achat). */
     public function getUSDtoCDF(): float
     {
-        try {
-            $response = Http::timeout(5)->get('https://api.exchangerate-api.com/v4/latest/USD');
+        $minutes = max(1, (int) config('kimia.exchange_rate.cache_minutes', 60));
 
-            if (!$response->successful()) {
-                throw new \Exception("API exchange rate inaccessible");
+        return (float) Cache::remember('kimia.fx.usd_cdf', now()->addMinutes($minutes), function () {
+            try {
+                $response = Http::timeout(5)->get((string) config('kimia.exchange_rate.url'));
+                $rate = (float) ($response->json('rates.CDF') ?? 0);
+
+                if ($response->successful() && $rate > 0) {
+                    return $rate;
+                }
+
+                throw new \RuntimeException('Taux CDF introuvable');
+            } catch (\Throwable $e) {
+                Log::warning('ExchangeRateService : taux de secours utilisé', ['error' => $e->getMessage()]);
+
+                return (float) config('kimia.exchange_rate.fallback_usd_cdf', 2800);
             }
+        });
+    }
 
-            $data = $response->json();
+    /** Convertit un montant entre CDF et USD. */
+    public function convert(float $amount, string $from, string $to): float
+    {
+        $from = strtoupper($from);
+        $to = strtoupper($to);
 
-            if (!isset($data['rates']['CDF'])) {
-                throw new \Exception("Taux CDF introuvable");
-            }
-
-            return (float) $data['rates']['CDF'];
-
-        } catch (\Exception $e) {
-
-            Log::error("ExchangeRateService error: " . $e->getMessage());
-
-            // ⚠️ fallback sécurisé pour RDC (tu peux ajuster)
-            return 2800.0;
+        if ($from === $to) {
+            return $amount;
         }
+
+        $rate = $this->getUSDtoCDF();
+
+        return $from === 'USD' ? $amount * $rate : $amount / $rate;
     }
 }

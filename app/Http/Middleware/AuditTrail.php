@@ -6,8 +6,8 @@ use App\Models\AuditLog;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -139,15 +139,23 @@ class AuditTrail
         foreach ($payload as $key => $value) {
             if ($this->isSensitiveKey((string) $key)) {
                 $sanitized[$key] = '[FILTERED]';
+
                 continue;
             }
 
             if (is_array($value)) {
                 $sanitized[$key] = $this->sanitizePayload($value);
+
                 continue;
             }
 
-            $sanitized[$key] = $value;
+            if ($value instanceof \Illuminate\Http\UploadedFile) {
+                $sanitized[$key] = '[fichier '.$value->getClientOriginalName().', '.$value->getSize().' o]';
+
+                continue;
+            }
+
+            $sanitized[$key] = is_scalar($value) || $value === null ? $value : '['.get_debug_type($value).']';
         }
 
         return $sanitized;

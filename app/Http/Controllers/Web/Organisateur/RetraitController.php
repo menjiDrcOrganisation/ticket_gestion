@@ -2,88 +2,57 @@
 
 namespace App\Http\Controllers\Web\Organisateur;
 
+use App\Enums\RetraitStatut;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Retrait\StoreRetraitRequest;
-use App\Models\Evenement;
 use App\Models\Retrait;
+use App\Services\OrganisateurBalanceService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 
 class RetraitController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function index(Request $request, OrganisateurBalanceService $balances): View
     {
-        $userOrganisateur  = auth()->user()->organisateur;
-        $retraits = Retrait::with('organisateur')->where('organisateur_id', $userOrganisateur->id)->get();
-        $evenementsCount = Evenement::where('organisateur_id', $userOrganisateur->id)->count();
+        $organisateur = $request->user()->organisateur;
+        abort_unless($organisateur, 403);
 
-        return view('retraits.index', compact('retraits', 'evenementsCount'));
+        return view('retraits.index', [
+            'retraits' => Retrait::where('organisateur_id', $organisateur->id)->latest()->paginate(15),
+            'soldes' => $balances->forOrganisateur($organisateur),
+            'commission' => (float) config('kimia.commission_rate'),
+        ]);
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
+    public function store(StoreRetraitRequest $request, OrganisateurBalanceService $balances): RedirectResponse
     {
-        //
-    }
+        $organisateur = $request->user()->organisateur;
+        $v = $request->validated();
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(StoreRetraitRequest $request)
-    {
-    
-        try {
-            $validatedData = $request->validated();
-                
-            Retrait::create($validatedData);
+        // Verrou applicatif : deux demandes simultanées ne peuvent pas dépasser le solde.
+        return Cache::lock('retrait-organisateur-'.$organisateur->id, 10)->block(5, function () use ($organisateur, $v, $balances) {
+            $disponible = $balances->forOrganisateur($organisateur)[$v['devise']]['disponible'] ?? 0;
 
-            return redirect()->back()
-                             ->with('success', 'Retrait créé avec succès.');
-        } catch (\Exception $e) {
-            Log::error('Erreur creation retrait organisateur', [
-                'error_message' => $e->getMessage(),
-                'exception' => $e,
+            if ((float) $v['montant'] > $disponible) {
+                throw ValidationException::withMessages([
+                    'montant' => 'Montant supérieur au solde disponible ('.\App\Enums\Devise::from($v['devise'])->format($disponible).').',
+                ]);
+            }
+
+            Retrait::create([
+                'organisateur_id' => $organisateur->id,
+                'nom_detenteur' => $v['nom_detenteur'],
+                'montant' => $v['montant'],
+                'devise' => $v['devise'],
+                'motif' => $v['motif'] ?? null,
+                'date' => now(),
+                'statut' => RetraitStatut::EN_ATTENTE,
             ]);
 
-            return redirect()->back()
-                             ->with('error', 'Une erreur est survenue lors de la création du retrait.');
-        }
-    }
-
-    /**
-     * Display the specified resource.
-     */
-    public function show(Retrait $retrait)
-    {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(Retrait $retrait)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, Retrait $retrait)
-    {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(Retrait $retrait)
-    {
-        //
+            return back()->with('success', 'Demande de retrait envoyée. Elle sera traitée par l\'équipe Kimia Ticket.');
+        });
     }
 }

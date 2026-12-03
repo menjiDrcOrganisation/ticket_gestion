@@ -2,7 +2,12 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Enums\Devise;
+use App\Services\Payments\PaymentGatewayManager;
+use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Validation\Rule;
 
 class InitierTransactionRequest extends FormRequest
 {
@@ -11,16 +16,46 @@ class InitierTransactionRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $this->merge([
+            'service' => strtoupper((string) $this->input('service')),
+            'devise' => strtoupper((string) $this->input('devise')),
+            'numero_client' => preg_replace('/[\s.\-()]/', '', (string) $this->input('numero_client')),
+            'email_client' => $this->input('email_client') ? strtolower(trim((string) $this->input('email_client'))) : null,
+        ]);
+    }
+
     public function rules(): array
     {
         return [
-            'type_billet' => 'required|integer',
-            'nombre_reel' => 'required|integer|min:1',
-            'nom_complet_client' => 'required|string|max:255',
-            'numero_client' => 'required|string|max:25',
-            'service' => 'required|string|max:50',
             'id_evenement' => 'required|integer',
-            'devise' => 'required|string|in:CDF,USD',
+            'type_billet' => 'required|integer',
+            'nombre_reel' => 'required|integer|min:1|max:'.(int) config('kimia.max_billets_par_achat', 20),
+            'nom_complet_client' => 'required|string|min:2|max:120',
+            'numero_client' => ['required', 'string', 'regex:/^\+?[0-9]{9,15}$/'],
+            'email_client' => 'nullable|email:rfc|max:190',
+            'service' => ['required', Rule::in(config('kimia.payments.services'))],
+            'devise' => ['required', Rule::in(Devise::values())],
+            'passerelle' => ['nullable', Rule::in(PaymentGatewayManager::available())],
         ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'numero_client.regex' => 'Numéro de téléphone invalide.',
+            'nombre_reel.max' => 'Maximum :max billets par achat.',
+            'service.in' => 'Opérateur Mobile Money non pris en charge.',
+        ];
+    }
+
+    protected function failedValidation(Validator $validator): void
+    {
+        throw new HttpResponseException(response()->json([
+            'status' => false,
+            'message' => $validator->errors()->first(),
+            'errors' => $validator->errors(),
+        ], 422));
     }
 }

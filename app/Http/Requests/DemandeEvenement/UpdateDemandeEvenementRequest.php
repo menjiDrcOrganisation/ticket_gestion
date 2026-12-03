@@ -19,7 +19,7 @@ class UpdateDemandeEvenementRequest extends FormRequest
             'description' => 'required|string',
             'type_evenement' => 'required|string|max:255',
             'statut' => 'required|string|in:en_attente,valide,ferme',
-            'affiche' => 'nullable|image|max:2048',
+            'affiche' => ['nullable', new \App\Rules\FichierTeleverse('affiche')],
         ];
     }
 }

@@ -5,104 +5,115 @@ namespace App\Http\Controllers\Web\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\User\StoreUserRequest;
 use App\Http\Requests\User\UpdateUserRequest;
+use App\Models\Admin;
+use App\Models\Organisateur;
+use App\Models\Scanneur;
 use App\Models\User;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
 
 class UserController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function index(Request $request): View
     {
-        try {
-            $users = User::paginate(10);
+        $search = trim((string) $request->query('q', ''));
 
-            if (! auth()->user()?->isSuperAdmin()) {
-                return view('users.index', compact('users'));
+        $users = User::query()
+            ->when($search !== '', fn ($q) => $q->where(fn ($s) => $s->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")))
+            ->when(in_array($request->query('role'), ['super_admin', 'admin', 'organisateur', 'scanneur'], true), fn ($q) => $q->where('role', $request->query('role')))
+            ->orderBy('role')->orderBy('name')
+            ->paginate(15)
+            ->withQueryString();
+
+        return view('users.index', [
+            'users' => $users,
+            'search' => $search,
+            'compteurs' => User::groupBy('role')->selectRaw('role, COUNT(*) as n')->pluck('n', 'role'),
+        ]);
+    }
+
+    public function store(StoreUserRequest $request): RedirectResponse
+    {
+        $v = $request->validated();
+
+        DB::transaction(function () use ($v) {
+            $user = User::create([
+                'name' => $v['name'],
+                'email' => $v['email'],
+                'password' => $v['password'],
+                'role' => $v['role'],
+                'must_change_password' => true,
+            ]);
+
+            // Profil métier associé : sans lui, le compte serait inutilisable.
+            match ($v['role']) {
+                User::ROLE_ADMIN => Admin::create(['user_id' => $user->id, 'telephone' => $v['telephone'] ?? '']),
+                User::ROLE_ORGANISATEUR => Organisateur::create(['user_id' => $user->id, 'telephone' => $v['telephone'] ?? '']),
+                User::ROLE_SCANNEUR => Scanneur::create(['user_id' => $user->id]),
+            };
+        });
+
+        return back()->with('success', 'Compte créé.');
+    }
+
+    public function update(UpdateUserRequest $request, User $user): RedirectResponse
+    {
+        $v = $request->validated();
+
+        $v['role'] ??= $user->role;
+
+        if ($user->is($request->user()) && ($v['role'] !== $user->role || $request->has('actif') && ! $request->boolean('actif'))) {
+            return back()->with('error', 'Vous ne pouvez pas modifier votre propre rôle ni désactiver votre compte.');
+        }
+        if ($v['role'] !== $user->role && ($user->organisateur?->evenements()->exists() || $user->scanneur?->evenements()->exists())) {
+            return back()->with('error', 'Ce compte est rattaché à des événements : son rôle ne peut pas changer.');
+        }
+
+        DB::transaction(function () use ($v, $user, $request) {
+            $user->fill([
+                'name' => $v['name'],
+                'email' => $v['email'],
+                'role' => $v['role'],
+                'actif' => $request->has('actif') ? $request->boolean('actif') : $user->actif,
+            ]);
+            if (! empty($v['password'])) {
+                $user->password = $v['password'];
             }
+            $user->save();
 
-            return view('users.superAdmin', compact('users'));
-        } catch (\Exception $e) {
-            return redirect()->back()->with('error', 'Une erreur est survenue lors de la récupération des utilisateurs.');
+            match ($user->role) {
+                User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN => $user->admin ?? Admin::create(['user_id' => $user->id, 'telephone' => '']),
+                User::ROLE_ORGANISATEUR => $user->organisateur ?? Organisateur::create(['user_id' => $user->id, 'telephone' => '']),
+                User::ROLE_SCANNEUR => $user->scanneur ?? Scanneur::create(['user_id' => $user->id]),
+            };
+        });
+
+        return back()->with('success', 'Compte mis à jour.');
+    }
+
+    /** On ne supprime pas un compte lié à de l'activité : on le désactive. */
+    public function destroy(Request $request, User $user): RedirectResponse
+    {
+        if ($user->is($request->user()) || $user->isSuperAdmin()) {
+            return back()->with('error', 'Ce compte ne peut pas être supprimé.');
         }
-    }
+        abort_unless($request->user()->peutGererCompte($user), 403);
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
-    {
-        //
-    }
+        $hasActivity = $user->organisateur?->evenements()->withTrashed()->exists()
+            || $user->scanneur?->evenements()->withTrashed()->exists()
+            || \App\Models\AuditLog::where('user_id', $user->id)->exists()
+            || \App\Models\Scan::where('user_id', $user->id)->exists();
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(StoreUserRequest $request)
-    {
-        try {
-            $validated = $request->validated();
+        if ($hasActivity) {
+            $user->update(['actif' => false]);
 
-            User::create([
-                'name' => $validated['name'],
-                'email' => $validated['email'],
-                'password' => bcrypt($validated['password']),
-                'role' => $validated['role'] ?? null,
-            ]);
-
-            return redirect()->back()->with('success', 'Utilisateur créé avec succès.');
-        } catch (\Exception $e) {
-            return redirect()->back()->with('error', 'Une erreur est survenue lors de la création de l\'utilisateur.');
+            return back()->with('success', 'Compte désactivé (historique conservé).');
         }
-    }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(User $user)
-    {
-        //
-    }
+        $user->delete();
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(User $user)
-    {
-        
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(UpdateUserRequest $request, User $user)
-    {
-        try {
-            $validated = $request->validated();
-            $user->update([
-                'name' => $validated['name'],
-                'email' => $validated['email'],
-                'role' => $validated['role'] ?? $user->role,
-                'password' => isset($validated['password']) ? bcrypt($validated['password']) : $user->password,
-            ]);
-
-            return redirect()->back()->with('success', 'Utilisateur mis à jour avec succès.');
-        } catch (\Exception $e) {
-            return redirect()->back()->with('error', 'Une erreur est survenue lors de la mise à jour de l\'utilisateur.');
-        }
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(User $user)
-    {
-        try {
-            $user->delete();
-            return redirect()->back()->with('success', 'Utilisateur supprimé avec succès.');
-        } catch (\Exception $e) {
-            return redirect()->back()->with('error', 'Une erreur est survenue lors de la suppression de l\'utilisateur.');
-        }
+        return back()->with('success', 'Compte supprimé.');
     }
 }

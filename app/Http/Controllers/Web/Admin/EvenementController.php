@@ -2,320 +2,329 @@
 
 namespace App\Http\Controllers\Web\Admin;
 
+use App\Enums\EvenementStatut;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Evenement\UpdateEvenementRequest;
-use App\Http\Requests\Evenement\UpdateEvenementStatusRequest;
+use App\Http\Requests\StoreEvenementRequest;
 use App\Models\Evenement;
-use Illuminate\Http\Request;
+use App\Models\EvenementTypeBillet;
+use App\Models\Organisateur;
+use App\Models\Ressource;
+use App\Models\Scan;
 use App\Models\TypeBillet;
 use App\Models\TypeEvenement;
-use App\Models\Ressource;
-
-use App\Mail\EnvoiMotDePasseMail;
+use App\Services\DashboardMetricsService;
+use App\Services\EvenementCreationService;
+use App\Services\EvenementMailService;
+use App\Services\NotificationDispatchService;
+use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
-use App\Services\EvenementCreationService;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 
 class EvenementController extends Controller
 {
-    
-     
-   public function index(Request $request)
+    public function index(Request $request): View
     {
         $search = trim((string) $request->query('q', ''));
         $status = (string) $request->query('statut', '');
         $typeEvenementId = $request->query('type_evenement_id');
+        $archives = $request->boolean('archives');
 
-        $evenementsQuery = Evenement::with(['organisateur.user', 'typeBillets', 'billets', 'typeEvenement', 'ressource'])
+        $evenements = Evenement::with(['organisateur.user', 'typeEvenement', 'ressource'])
+            ->withSum('tarifs as places_initiales', 'quantite_initiale')
+            ->withSum('tarifs as places_restantes', 'nombre_billet')
+            ->when($archives, fn ($q) => $q->onlyTrashed())
             ->when($search !== '', function ($query) use ($search) {
-                $query->where(function ($subQuery) use ($search) {
-                    $subQuery->where('nom', 'like', '%' . $search . '%')
-                        ->orWhere('url_evenement', 'like', '%' . $search . '%')
-                        ->orWhere('adresse', 'like', '%' . $search . '%')
-                        ->orWhere('salle', 'like', '%' . $search . '%')
-                        ->orWhereHas('organisateur.user', function ($userQuery) use ($search) {
-                            $userQuery->where('name', 'like', '%' . $search . '%')
-                                ->orWhere('email', 'like', '%' . $search . '%');
-                        });
+                $query->where(function ($sub) use ($search) {
+                    $sub->where('nom', 'like', "%{$search}%")
+                        ->orWhere('url_evenement', 'like', "%{$search}%")
+                        ->orWhere('adresse', 'like', "%{$search}%")
+                        ->orWhere('salle', 'like', "%{$search}%")
+                        ->orWhereHas('organisateur.user', fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"));
                 });
             })
-            ->when($status !== '', function ($query) use ($status) {
-                $query->where('statut', $status);
-            })
-            ->when(!empty($typeEvenementId), function ($query) use ($typeEvenementId) {
-                $query->where('type_evenement_id', (int) $typeEvenementId);
-            })
-            ->latest();
+            ->when($status !== '' && EvenementStatut::tryFrom($status), fn ($q) => $q->where('statut', $status))
+            ->when(! empty($typeEvenementId), fn ($q) => $q->where('type_evenement_id', (int) $typeEvenementId))
+            ->when($request->boolean('non_attribues'), fn ($q) => $q->whereNull('organisateur_id'))
+            ->orderByDesc('date_debut')
+            ->paginate(12)
+            ->withQueryString();
 
-        $evenements = $evenementsQuery->paginate(10)->withQueryString();
+        $compteurs = Evenement::query()->groupBy('statut')->selectRaw('statut, COUNT(*) as n')->pluck('n', 'statut');
 
-        $typeEvenements = TypeEvenement::orderBy('nom_type')->get(['id', 'nom_type']);
-
-        $evenementsEncours= Evenement::where('statut', 'encours')
-        ->with(['organisateur.user', 'typeBillets'])
-        ->latest()
-        ->get()->count();
-
-         $evenementsPasse= Evenement::where('statut', 'ferme')
-        ->with(['organisateur.user', 'typeBillets'])
-        ->latest()
-        ->get()->count();
-
-        return view('evenements.showAll', compact(
-            'evenements',
-            'evenementsEncours',
-            'evenementsPasse',
-            'typeEvenements',
-            'search',
-            'status',
-            'typeEvenementId'
-        ));
+        return view('evenements.index', [
+            'evenements' => $evenements,
+            'compteurs' => $compteurs,
+            'typeEvenements' => TypeEvenement::orderBy('nom_type')->get(['id', 'nom_type']),
+            'search' => $search,
+            'status' => $status,
+            'typeEvenementId' => $typeEvenementId,
+            'archives' => $archives,
+            'nonAttribues' => Evenement::whereNull('organisateur_id')->count(),
+        ]);
     }
 
-    public function create()
+    public function create(): View
     {
-        $typeBillets = TypeBillet::all();
-        $typeEvenements = TypeEvenement::orderBy('nom_type')->get();
-
-        return view('evenements.create', compact('typeBillets', 'typeEvenements'));
+        return view('evenements.create', [
+            'typeBillets' => TypeBillet::orderBy('nom_type')->get(),
+            'typeEvenements' => TypeEvenement::orderBy('nom_type')->get(),
+            'organisateurs' => Organisateur::with('user:id,name,email')->get()->sortBy('user.name'),
+        ]);
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(\App\Http\Requests\StoreEvenementRequest $request, EvenementCreationService $evenementCreationService)
+    public function store(StoreEvenementRequest $request, EvenementCreationService $service, EvenementMailService $mails, NotificationDispatchService $notifications): RedirectResponse
     {
-        $validated = $request->validated();
+        $creation = $service->create($request->validated(), true);
+        $evenement = $creation['evenement']->load('organisateur.user');
 
-        try {
-            $creation = $evenementCreationService->create($validated, true);
-            $evenement = $creation['evenement'];
-            $code_organi = $creation['organisateur_code'];
-            $code_scanneur = $creation['scanneur_code'];
-            $email_scanneur = $creation['scanneur_email'];
-            
-             try {
-                
-                Mail::to($validated['email_organisateur'])->send(new EnvoiMotDePasseMail(
-                    $validated['nom_organisateur'],
-                    $validated['email_organisateur'],
-                    (string) $code_organi,
-                    env('ACHAT_URL', 'https://kimiaticket.com') . "/" . $evenement->url_evenement,
-                    (string) $email_scanneur,
-                    (string) $code_scanneur
-                ));
+        $identifiantsScanneur = ['email' => $creation['scanneur_email'], 'mot_de_passe' => $creation['scanneur_code']];
 
-                $evenement->update([
-                    'mail_send_attempts' => ((int) $evenement->mail_send_attempts) + 1,
-                    'mail_sent_at' => now(),
-                    'last_mail_error' => null,
-                ]);
-            
-                $message = 'Événement créé avec succès et mail envoyé à l’organisateur.';
-            } catch (\Exception $e) {
+        if (! $evenement->estAttribue()) {
+            return redirect()->route('evenements.show', $evenement)
+                ->with('scanneur_credentials', $identifiantsScanneur)
+                ->with('warning', 'Événement créé en brouillon, sans organisateur. Attribuez-le à un organisateur pour pouvoir ouvrir la vente.');
+        }
 
-                Log::error('Echec envoi mail apres creation evenement', [
-                    'evenement_id' => $evenement->id ?? null,
-                    'organisateur_email' => $validated['email_organisateur'] ?? null,
-                    'error_message' => $e->getMessage(),
-                    'exception' => $e,
-                ]);
+        $sent = $mails->envoyerApresCreation($creation);
+        $this->notifierOrganisateur($notifications, $evenement, 'Nouvel événement créé',
+            sprintf("Bonjour %s,\n\nL’événement « %s » vient d’être créé sur la plateforme.", $evenement->organisateur?->user?->name ?? '', $evenement->nom),
+            'event_created', 'event-created-'.$evenement->id);
 
-                $evenement->update([
-                    'mail_send_attempts' => ((int) $evenement->mail_send_attempts) + 1,
-                    'mail_sent_at' => null,
-                    'last_mail_error' => 'MAIL_SEND_FAILED',
-                ]);
+        $message = $creation['organisateur_existant']
+            ? 'Événement créé et rattaché au compte organisateur existant.'
+            : 'Événement créé avec un nouveau compte organisateur.';
 
-                $message = 'Événement créé avec succès, mais le mail n\'a pas pu être envoyé. Vous pouvez le renvoyer depuis le tableau.';
-            }
+        return redirect()->route('evenements.show', $evenement)
+            ->with('scanneur_credentials', $identifiantsScanneur)
+            ->with($sent ? 'success' : 'warning', $message.($sent ? ' Les accès ont été envoyés à l\'organisateur.' : ' L\'email d\'accès n\'a pas pu partir : utilisez « Renvoyer les accès ».'));
+    }
 
-            return redirect()->route('evenements.index')->with('success', $message);
-        } catch (ValidationException $e) {
-            return redirect()->back()->withErrors($e->errors())->withInput();
-        } catch (\Throwable $th) {
-            Log::error('Erreur creation evenement', [
-                'payload_keys' => array_keys($validated ?? []),
-                'error_message' => $th->getMessage(),
-                'exception' => $th,
+    /** Recherche d'un organisateur par e-mail (formulaire de création : nom et téléphone non redemandés). */
+    public function lookupOrganisateur(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $user = EvenementCreationService::findUserByEmail((string) $request->query('email', ''));
+
+        if (! $user) {
+            return response()->json(['exists' => false]);
+        }
+
+        if ($user->role !== 'organisateur') {
+            return response()->json([
+                'exists' => false,
+                'conflict' => true,
+                'message' => 'Cette adresse e-mail est déjà utilisée par un compte qui n\'est pas un organisateur.',
             ]);
-
-            return redirect()->back()->withInput()->with('error', 'Une erreur est survenue lors de la création de l\'événement.');
         }
+
+        return response()->json([
+            'exists' => true,
+            'name' => $user->name,
+            'telephone' => $user->organisateur?->telephone,
+            'evenements_count' => $user->organisateur ? $user->organisateur->evenements()->count() : 0,
+        ]);
     }
 
-    
-    
-    public function show($url_evenement)
+    /** Attribution (ou changement) de l'organisateur après la création. */
+    public function attribuer(Request $request, Evenement $evenement, EvenementCreationService $service, EvenementMailService $mails, NotificationDispatchService $notifications): RedirectResponse
     {
-        try {
-            // On récupère l'événement via son URL unique
-            $evenement = Evenement::with([
-                'organisateur.user', 
-                'typeBillets' => function ($query) {
-                    $query->withPivot('nombre_billet');
-                }
-            ])->where('url_evenement', $url_evenement)->firstOrFail();
+        $this->authorize('assign', $evenement);
 
-            return view('evenements.show', compact('evenement'));
+        $mode = $request->input('organisateur_mode', 'existant');
+        $v = $request->validate([
+            'organisateur_mode' => 'required|in:existant,nouveau',
+            'organisateur_id' => [$mode === 'existant' ? 'required' : 'nullable', 'integer', 'exists:organisateurs,id'],
+            'nom_organisateur' => ['nullable', 'string', 'max:255'],
+            'email_organisateur' => [$mode === 'nouveau' ? 'required' : 'nullable', 'email', 'max:255'],
+            'telephone' => ['nullable', 'string', 'max:30'],
+        ]);
 
-        } catch (\Exception $e) {
-            return redirect()->route('evenements.index')
-                            ->with('error', "Événement introuvable.");
-        }
+        $ancien = $evenement->organisateur?->user?->name;
+        $result = $service->attribuer($evenement, $v);
+        $evenement = $result['evenement'];
+        $nouveau = $evenement->organisateur->user->name;
+
+        $sent = $mails->envoyerApresCreation($result);
+        $this->notifierOrganisateur($notifications, $evenement, 'Événement attribué',
+            sprintf("Bonjour %s,\n\nL’événement « %s » vous a été attribué sur Kimia Ticket.", $nouveau, $evenement->nom),
+            'event_assigned', 'event-assigned-'.$evenement->id.'-'.$evenement->organisateur_id);
+
+        return back()->with($sent ? 'success' : 'warning',
+            ($ancien ? "Organisateur changé : {$ancien} → {$nouveau}." : "Événement attribué à {$nouveau}.")
+            .($sent ? ' Les accès lui ont été envoyés.' : ' L\'email d\'accès n\'a pas pu partir.'));
     }
 
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(Evenement $evenement)
+    public function show(Evenement $evenement, DashboardMetricsService $metrics): View
     {
-        //
+        $evenement->load(['organisateur.user', 'scanneur.user', 'typeEvenement', 'ressource', 'tarifs.typeBillet']);
+
+        return view('evenements.show', [
+            'evenement' => $evenement,
+            'stats' => $metrics->organisateurData([$evenement->id]),
+            'transactions' => $evenement->transactions()->with('typeBillet')->latest()->limit(8)->get(),
+            'scans' => Scan::with(['billet:id,nom_auteur,code_billet', 'user:id,name'])->where('evenement_id', $evenement->id)->latest('id')->limit(10)->get(),
+            'scansRefuses' => Scan::where('evenement_id', $evenement->id)->where('resultat', Scan::REFUSE)->count(),
+            'typeBillets' => TypeBillet::orderBy('nom_type')->get(),
+            'typeEvenements' => TypeEvenement::orderBy('nom_type')->get(),
+            'organisateurs' => Organisateur::with('user:id,name,email')->get()->sortBy('user.name'),
+        ]);
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(UpdateEvenementRequest $request, $id)
+    public function edit(Evenement $evenement): RedirectResponse
     {
-        $validated = $request->validated();
+        return redirect()->route('evenements.show', [$evenement, 'edit' => 1]);
+    }
 
-        try {
-            $evenement = Evenement::findOrFail($id);
+    public function update(UpdateEvenementRequest $request, Evenement $evenement): RedirectResponse
+    {
+        $v = $request->validated();
 
+        DB::transaction(function () use ($v, $request, $evenement) {
             $evenement->update([
-                'nom' => $validated['nom'] ?? $evenement->nom,
-                'date_debut' => $validated['date_debut'] ?? $evenement->date_debut,
-                'date_fin' => $validated['date_fin'] ?? $evenement->date_fin,
-                'adresse' => $validated['adresse'] ?? $evenement->adresse,
-                'salle' => $validated['salle'] ?? $evenement->salle,
-                'url_evenement' => $validated['url_evenement'] ?? $evenement->url_evenement,
+                'nom' => $v['nom'],
+                'type_evenement_id' => $v['type_evenement_id'] ?? $evenement->type_evenement_id,
+                'date_debut' => Carbon::parse($v['date_debut'].' '.$v['heure_debut']),
+                'date_fin' => Carbon::parse($v['date_fin'].' '.$v['heure_fin']),
+                'heure_debut' => $v['heure_debut'],
+                'heure_fin' => $v['heure_fin'],
+                'adresse' => $v['adresse'],
+                'salle' => $v['salle'],
             ]);
+
+            $ressource = $evenement->ressource()->latest('id')->first();
+            $data = array_filter([
+                'nom_artiste' => $v['nom_artiste'] ?? null,
+                'phrase_accroche' => $v['acroche'] ?? null,
+                'a_propos' => $v['a_propos'] ?? null,
+            ], fn ($x) => $x !== null);
 
             if ($request->hasFile('photo_affiche')) {
-                $imagePath = $request->file('photo_affiche')->store('affiches', 'public');
-                $ressource = $evenement->ressource()->latest('id')->first();
-
-                if ($ressource && !empty($ressource->photo_affiche) && Storage::disk('public')->exists($ressource->photo_affiche)) {
+                if ($ressource?->photo_affiche) {
                     Storage::disk('public')->delete($ressource->photo_affiche);
                 }
-
-                if ($ressource) {
-                    $ressource->update([
-                        'photo_affiche' => $imagePath,
-                    ]);
-                } else {
-                    Ressource::create([
-                        'nom_artiste' => 'Artiste',
-                        'phrase_accroche' => null,
-                        'a_propos' => null,
-                        'photo_affiche' => $imagePath,
-                        'evenement_id' => $evenement->id,
-                    ]);
-                }
+                $data['photo_affiche'] = $request->file('photo_affiche')->store('affiches', 'public');
             }
 
-            return redirect()->back()->with('success', 'Evenement modifie avec succes.');
-        } catch (\Throwable $th) {
-            Log::error('Erreur mise a jour evenement', [
-                'evenement_id' => $id,
-                'error_message' => $th->getMessage(),
-                'exception' => $th,
-            ]);
+            if ($ressource) {
+                $ressource->update($data);
+            } elseif ($data !== []) {
+                Ressource::create($data + ['nom_artiste' => 'Artiste', 'evenement_id' => $evenement->id]);
+            }
+        });
 
-            return redirect()->back()->with('error', 'Une erreur est survenue lors de la mise à jour de l\'événement.');
+        if ($evenement->wasChanged(['nom', 'date_debut', 'date_fin', 'heure_debut', 'heure_fin', 'adresse', 'salle'])) {
+            try {
+                app(NotificationDispatchService::class)->notifyEventBuyers($evenement, 'Mise à jour de votre événement',
+                    sprintf("Bonjour,\n\nLes informations de l’événement « %s » ont été mises à jour : %s, %s à %s. Ton billet reste valable.",
+                        $evenement->nom, $evenement->salle, $evenement->date_debut?->format('d/m/Y'), substr((string) $evenement->heure_debut, 0, 5)),
+                    'event_updated', 'event-updated-'.$evenement->id.'-'.Str::uuid());
+            } catch (\Throwable $e) {
+                Log::error('Échec de la notification de mise à jour d’événement', ['evenement_id' => $evenement->id, 'error' => $e->getMessage()]);
+            }
         }
-        
+
+        return redirect()->route('evenements.show', $evenement)->with('success', 'Événement mis à jour.');
     }
 
     /**
-     * Remove the specified resource from storage.
+     * Ajustement des catégories : le prix ne change plus une fois des billets vendus dans la catégorie,
+     * le stock ne peut pas descendre sous le nombre de places déjà vendues.
      */
-    public function destroy($id)
+    public function updateTarifs(Request $request, Evenement $evenement): RedirectResponse
     {
-          try {
-        $evenement = Evenement::with('typeBillets')->findOrFail($id);
-        $evenement->typeBillets()->detach();
-        $evenement->delete();
-        return redirect()->route('evenements.index')->with('success', 'Événement supprimé avec succès.');
+        $this->authorize('update', $evenement);
 
-    } catch (\Exception $e) {
-        return redirect()->route('evenements.index')->with('error', 'Une erreur est survenue lors de la suppression.');
-    }
-    }
+        $v = $request->validate([
+            'tarifs' => 'array',
+            'tarifs.*.quantite_initiale' => 'required|integer|min:0|max:100000',
+            'tarifs.*.prix_unitaire' => 'required|numeric|min:1',
+            'nouveau.type_billet_id' => ['nullable', 'integer', 'exists:type_billets,id',
+                Rule::unique('evenement_type_billets', 'type_billet_id')->where('evenement_id', $evenement->id)],
+            'nouveau.quantite' => 'nullable|required_with:nouveau.type_billet_id|integer|min:1',
+            'nouveau.prix_unitaire' => 'nullable|required_with:nouveau.type_billet_id|numeric|min:1',
+            'nouveau.devise' => 'nullable|required_with:nouveau.type_billet_id|in:CDF,USD',
+        ]);
 
+        DB::transaction(function () use ($v, $evenement) {
+            foreach ($v['tarifs'] ?? [] as $id => $row) {
+                $tarif = EvenementTypeBillet::where('evenement_id', $evenement->id)->lockForUpdate()->findOrFail($id);
+                $vendus = $tarif->vendus();
 
-    public function updateStatus(UpdateEvenementStatusRequest $request, $id)
-{
-     $validated = $request->validated();
-    $evenement = Evenement::findOrFail($id);
-     $evenement->statut = $validated['statut'];
-    $evenement->save();
+                if ((int) $row['quantite_initiale'] < $vendus) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        "tarifs.$id.quantite_initiale" => "{$tarif->typeBillet?->nom_type} : {$vendus} places déjà vendues ou réservées.",
+                    ]);
+                }
+                if ($vendus > 0 && (float) $row['prix_unitaire'] !== (float) $tarif->prix_unitaire) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        "tarifs.$id.prix_unitaire" => "{$tarif->typeBillet?->nom_type} : prix verrouillé, des billets ont déjà été vendus.",
+                    ]);
+                }
 
-    return redirect()->back()->with('success', 'Statut de l’événement mis à jour avec succès.');
-}
-
-    public function resendMail($id)
-    {
-        try {
-            $evenement = Evenement::with(['organisateur.user', 'scanneur.user'])->findOrFail($id);
-
-            $organisateurUser = $evenement->organisateur?->user;
-            $scanneurUser = $evenement->scanneur?->user;
-
-            if (!$organisateurUser || !$scanneurUser) {
-                return redirect()->back()->with('error', 'Impossible de renvoyer le mail: organisateur ou scanneur introuvable.');
-            }
-
-            $organisateurCode = substr((string) Str::uuid(), 0, 10);
-            $scanneurCode = substr((string) Str::uuid(), 0, 8);
-
-            $organisateurUser->update([
-                'password' => Hash::make($organisateurCode),
-            ]);
-
-            $scanneurUser->update([
-                'password' => Hash::make($scanneurCode),
-            ]);
-
-            Mail::to($organisateurUser->email)->send(new EnvoiMotDePasseMail(
-                $organisateurUser->name,
-                $organisateurUser->email,
-                $organisateurCode,
-                env('ACHAT_URL', 'https://kimiaticket.com') . '/' . $evenement->url_evenement,
-                $scanneurUser->email,
-                $scanneurCode
-            ));
-
-            $evenement->update([
-                'mail_send_attempts' => ((int) $evenement->mail_send_attempts) + 1,
-                'mail_sent_at' => now(),
-                'last_mail_error' => null,
-            ]);
-
-            return redirect()->back()->with('success', 'Mail renvoyé avec succès pour l\'événement sélectionné.');
-        } catch (\Throwable $th) {
-            Log::error('Echec renvoi mail evenement', [
-                'evenement_id' => $id,
-                'error_message' => $th->getMessage(),
-                'exception' => $th,
-            ]);
-
-            if (isset($evenement) && $evenement instanceof Evenement) {
-                $evenement->update([
-                    'mail_send_attempts' => ((int) $evenement->mail_send_attempts) + 1,
-                    'mail_sent_at' => null,
-                    'last_mail_error' => 'MAIL_RESEND_FAILED',
+                $tarif->update([
+                    'quantite_initiale' => (int) $row['quantite_initiale'],
+                    'nombre_billet' => (int) $row['quantite_initiale'] - $vendus,
+                    'prix_unitaire' => $row['prix_unitaire'],
                 ]);
             }
 
-            return redirect()->back()->with('error', 'Le renvoi du mail a échoué. Veuillez réessayer plus tard.');
-        }
+            if (! empty($v['nouveau']['type_billet_id'])) {
+                EvenementTypeBillet::create([
+                    'evenement_id' => $evenement->id,
+                    'type_billet_id' => $v['nouveau']['type_billet_id'],
+                    'quantite_initiale' => $v['nouveau']['quantite'],
+                    'nombre_billet' => $v['nouveau']['quantite'],
+                    'prix_unitaire' => $v['nouveau']['prix_unitaire'],
+                    'devise' => $v['nouveau']['devise'],
+                ]);
+            }
+        });
+
+        return back()->with('success', 'Catégories de billets mises à jour.');
     }
 
+    /** Suppression réservée aux événements sans aucune vente ; sinon on archive. */
+    public function destroy(Evenement $evenement): RedirectResponse
+    {
+        if ($evenement->hasSales()) {
+            return back()->with('error', 'Cet événement a enregistré des ventes : il ne peut pas être supprimé. Fermez-le puis archivez-le.');
+        }
+
+        $evenement->delete();
+
+        return redirect()->route('evenements.index')->with('success', 'Événement supprimé (récupérable dans les archives).');
+    }
+
+    public function resendMail(Evenement $evenement, EvenementMailService $mails): RedirectResponse
+    {
+        if (! $evenement->estAttribue()) {
+            return back()->with('error', 'Aucun organisateur attribué : attribuez d\'abord l\'événement.');
+        }
+
+        try {
+            $mails->renvoyer($evenement);
+        } catch (\Throwable $e) {
+            Log::error('Échec du renvoi des accès', ['evenement_id' => $evenement->id, 'error' => $e->getMessage()]);
+
+            return back()->with('error', 'Le renvoi a échoué. Vérifiez la configuration mail.');
+        }
+
+        return back()->with('success', 'Accès renvoyés à '.$evenement->organisateur->user->email.'.');
+    }
+
+    private function notifierOrganisateur(NotificationDispatchService $notifications, Evenement $evenement, string $titre, string $message, string $declencheur, string $cle): void
+    {
+        try {
+            $notifications->notifyOrganizer($evenement, $titre, $message, $declencheur, $cle);
+        } catch (\Throwable $e) {
+            Log::error('Échec de notification organisateur', ['evenement_id' => $evenement->id, 'error' => $e->getMessage()]);
+        }
+    }
 }

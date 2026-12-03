@@ -1,108 +1,33 @@
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Connexion | Ticket Gestion</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-</head>
-<body class="min-h-screen flex items-center justify-center bg-white-300">
+@extends('layouts.guest')
+@section('title', 'Connexion')
+@section('content')
+    <h1 class="font-display text-3xl font-bold tracking-tight">Connexion</h1>
+    <p class="mt-2 text-ink-muted">Accédez à votre espace de gestion Kimia Ticket.</p>
 
-    <div class="bg-white/95 backdrop-blur-md shadow-2xl rounded-2xl p-8 w-full max-w-md">
-        <h2 class="text-3xl font-bold text-center text-gray-800 mb-6">Connexion</h2>
+    @if(session('status'))
+        <div class="mt-6 rounded-xl bg-success-soft px-4 py-3 text-sm font-medium text-success">{{ session('status') }}</div>
+    @endif
 
-        @if (session('status'))
-            <div class="mb-4 text-sm text-green-600 bg-green-100 border border-green-300 p-3 rounded-lg">
-                {{ session('status') }}
+    <form method="POST" action="{{ route('login') }}" class="mt-8 space-y-5" x-data="{ show: false }">
+        @csrf
+        <x-bo.field name="email" type="email" label="Adresse email" required autofocus autocomplete="username" placeholder="vous@exemple.com"/>
+        <div>
+            <div class="mb-1.5 flex items-center justify-between">
+                <label for="f-password" class="label mb-0">Mot de passe</label>
+                <a href="{{ route('password.request') }}" class="text-sm font-medium text-kimia-text hover:underline">Mot de passe oublié ?</a>
             </div>
-        @endif
-
-        <form method="POST" action="{{ route('login') }}">
-            @csrf
-
-            <!-- Email -->
-            <div class="mb-4">
-                <label for="email" class="block text-sm font-medium text-gray-700">Adresse e-mail</label>
-                <x-app-input id="email" name="email" type="email" :value="old('email')" required autofocus autocomplete="username"
-                    wrapperClass="mt-1" inputClass="px-4 rounded-lg shadow-sm focus:ring-blue-600 focus:border-blue-600" />
-                @error('email')
-                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
-                @enderror
+            <div class="relative">
+                <input id="f-password" :type="show ? 'text' : 'password'" name="password" required autocomplete="current-password" class="input pr-11">
+                <button type="button" @click="show = !show" class="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-ink-muted hover:text-ink" aria-label="Afficher le mot de passe">
+                    <x-heroicon-o-eye class="h-5 w-5"/>
+                </button>
             </div>
-
-            <!-- Password -->
-            <div class="mb-4 relative">
-                <label for="password" class="block text-sm font-medium text-gray-700">Mot de passe</label>
-                <x-app-input id="password" name="password" type="password" required autocomplete="current-password"
-                    wrapperClass="mt-1" inputClass="px-4 rounded-lg shadow-sm pr-10 focus:ring-blue-600 focus:border-blue-600" />
-                <!-- Bouton œil -->
-            <button type="button" id="togglePassword" 
-                class="absolute right-3 top-9 text-gray-500 hover:text-gray-700 focus:outline-none cursor-pointer">
-                
-                <!-- Icône œil (visible par défaut) -->
-                <svg id="iconShow" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
-                    stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
-                    <path stroke-linecap="round" stroke-linejoin="round"
-                        d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178a1.012 1.012 0 010 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
-                    <path stroke-linecap="round" stroke-linejoin="round"
-                        d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-
-                <!-- Icône œil barré (cachée) -->
-                <svg id="iconHide" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
-                    stroke-width="1.5" stroke="currentColor" class="w-5 h-5 hidden">
-                    <path stroke-linecap="round" stroke-linejoin="round"
-                        d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c1.79 0 3.487-.41 5.004-1.146M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.5a10.52 10.52 0 01-1.272 2.64M6.228 6.228L3 3m3.228 3.228l12.544 12.544M17.772 17.772L21 21M12 9a3 3 0 013 3" />
-                </svg>
-            </button>
-
-                @error('password')
-                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
-                @enderror
-            </div>
-
-            <!-- Remember Me + Forgot -->
-            <div class="flex items-center justify-between mb-6">
-                <label class="flex items-center">
-                    <input type="checkbox" name="remember" class="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-600">
-                    <span class="ml-2 text-sm  text-gray-500">Se souvenir de moi</span>
-                </label>
-
-                @if (Route::has('password.request'))
-                    <a href="{{ route('password.request') }}" class="text-sm text-red-500 text-blue-600 hover:underline">Mot de passe oublié ?</a>
-                @endif
-            </div>
-
-            <!-- Button -->
-            <button type="submit"
-                class="w-full py-2 px-4  bg-red-500  hover:from-blue-800 hover:to-orange-600 text-white font-semibold rounded-lg shadow-md focus:ring-2 focus:ring-blue-400 transition">
-                Se connecter
-            </button>
-
-           
-        </form>
-    </div>
-
-    <!-- Script pour voir le mot de passe -->
-    <script>
-        const togglePassword = document.querySelector("#togglePassword");
-        const passwordInput = document.querySelector("#password");
-
-       togglePassword.addEventListener("click", () => {
-            const type = passwordInput.getAttribute("type") === "password" ? "text" : "password";
-            passwordInput.setAttribute("type", type);
-
-            // Afficher / cacher les icônes
-            if (type === "password") {
-                iconShow.classList.remove("hidden");
-                iconHide.classList.add("hidden");
-            } else {
-                iconShow.classList.add("hidden");
-                iconHide.classList.remove("hidden");
-            }
-        });
-
-    </script>
-
-</body>
-</html>
+            @error('password')<p class="error">{{ $message }}</p>@enderror
+        </div>
+        <label class="flex items-center gap-2 text-sm text-ink-muted">
+            <input type="checkbox" name="remember" class="rounded border-line text-kimia-action focus:ring-kimia-action/30"> Rester connecté
+        </label>
+        <button class="btn-primary w-full py-3 text-base">Se connecter</button>
+    </form>
+    <p class="mt-8 text-center text-xs text-ink-muted">Vous organisez un événement ? Les accès sont créés par l'équipe Kimia Ticket.</p>
+@endsection

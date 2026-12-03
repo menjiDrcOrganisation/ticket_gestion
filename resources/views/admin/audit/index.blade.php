@@ -1,87 +1,44 @@
-@extends('layouts.main')
-
+@extends('layouts.backoffice')
+@section('title', 'Journal d\'audit')
+@section('breadcrumb', 'Administration · Journal d\'audit')
 @section('content')
-<div class="bg-white w-full px-6 py-6 mx-auto rounded-2xl shadow">
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
-        <h1 class="text-2xl font-semibold text-slate-800">Journal d'audit</h1>
-        <p class="text-sm text-slate-500">Actions critiques effectuees dans l'application</p>
-    </div>
-
-    <form method="GET" action="{{ route('admin.audit.index') }}" class="grid grid-cols-1 md:grid-cols-5 gap-3 mt-5">
-        <x-app-select name="action" wrapperClass="">
-            <option value="">Toutes les actions</option>
-            @foreach($actions as $action)
-                <option value="{{ $action }}" @selected(request('action') === $action)>{{ $action }}</option>
-            @endforeach
-        </x-app-select>
-
-        <x-app-select name="entity_type" wrapperClass="">
-            <option value="">Toutes les entites</option>
-            @foreach($entityTypes as $entityType)
-                <option value="{{ $entityType }}" @selected(request('entity_type') === $entityType)>{{ $entityType }}</option>
-            @endforeach
-        </x-app-select>
-
-        <x-app-select name="user_id" wrapperClass="">
-            <option value="">Tous les utilisateurs</option>
-            @foreach($users as $user)
-                <option value="{{ $user->id }}" @selected((string) request('user_id') === (string) $user->id)>
-                    {{ $user->name }} ({{ $user->email }})
-                </option>
-            @endforeach
-        </x-app-select>
-
-        <x-app-input type="date" name="date_from" :value="request('date_from')" wrapperClass="" />
-        <x-app-input type="date" name="date_to" :value="request('date_to')" wrapperClass="" />
-
-        <div class="md:col-span-5 flex gap-2">
-            <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white hover:bg-emerald-500">Filtrer</button>
-            <a href="{{ route('admin.audit.index') }}" class="rounded-lg bg-slate-200 px-4 py-2 text-sm text-slate-800 hover:bg-slate-300">Reinitialiser</a>
-        </div>
-    </form>
-
-    <div class="mt-6">
-        <x-app-table minWidth="1100px" tableClass="[&>tbody>tr:hover]:bg-slate-50" stickyHeader="true">
-            <x-slot:head>
-                <tr>
-                    <x-app-th>#</x-app-th>
-                    <x-app-th>Date</x-app-th>
-                    <x-app-th>Utilisateur</x-app-th>
-                    <x-app-th>Action</x-app-th>
-                    <x-app-th>Entité</x-app-th>
-                    <x-app-th>Route</x-app-th>
-                    <x-app-th>Statut</x-app-th>
-                    <x-app-th>Détails</x-app-th>
+<x-bo.page-header title="Journal d'audit" subtitle="Toutes les actions sensibles du back-office, avec leur auteur"/>
+<div class="card">
+    <x-bo.filters>
+        <x-bo.select name="action" label="Action" :options="$actions->combine($actions)" :value="request('action')" placeholder="Toutes" class="w-40"/>
+        <x-bo.select name="entity_type" label="Objet" :options="$entityTypes->combine($entityTypes)" :value="request('entity_type')" placeholder="Tous" class="w-44"/>
+        <x-bo.select name="user_id" label="Auteur" :options="$users->pluck('name', 'id')" :value="request('user_id')" placeholder="Tous" class="w-48"/>
+        <div><label class="label">Du</label><input type="date" name="date_from" value="{{ request('date_from') }}" class="input"></div>
+        <div><label class="label">Au</label><input type="date" name="date_to" value="{{ request('date_to') }}" class="input"></div>
+    </x-bo.filters>
+    <div class="overflow-x-auto">
+        <table class="table">
+            <thead><tr><th>Date</th><th>Auteur</th><th>Action</th><th>Objet</th><th>Route</th><th>Code</th><th></th></tr></thead>
+            <tbody>
+            @forelse($logs as $log)
+                <tr x-data="{ open: false }">
+                    <td class="whitespace-nowrap text-xs">{{ $log->created_at->format('d/m/Y H:i:s') }}</td>
+                    <td>{{ $log->user?->name ?? '—' }}<div class="text-xs text-ink-muted">{{ $log->ip_address }}</div></td>
+                    <td><span class="badge-{{ match($log->action) { 'delete', 'refund' => 'danger', 'status_change' => 'warning', 'create' => 'success', default => 'neutral' } }}">{{ $log->action }}</span></td>
+                    <td>{{ $log->entity_type ?? '—' }} @if($log->entity_id)#{{ $log->entity_id }}@endif</td>
+                    <td class="font-mono text-xs">{{ $log->method }} {{ $log->route_name }}</td>
+                    <td><span class="{{ $log->status_code >= 400 ? 'text-kimia-text' : 'text-success' }} font-semibold">{{ $log->status_code }}</span></td>
+                    <td class="text-right">
+                        <button class="btn-icon" @click="$dispatch('open-modal', 'log-{{ $log->id }}')"><x-heroicon-o-eye class="h-4 w-4"/></button>
+                        <x-bo.modal name="log-{{ $log->id }}" title="Détail" max-width="max-w-3xl">
+                            <div class="grid gap-4 text-left md:grid-cols-2">
+                                <div><div class="label">Avant</div><pre class="max-h-80 overflow-auto rounded-xl bg-surface-raised p-3 text-xs">{{ json_encode($log->before_values, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre></div>
+                                <div><div class="label">Données envoyées</div><pre class="max-h-80 overflow-auto rounded-xl bg-surface-raised p-3 text-xs">{{ json_encode($log->after_values, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre></div>
+                            </div>
+                        </x-bo.modal>
+                    </td>
                 </tr>
-            </x-slot:head>
-
-            <x-slot:body>
-                @forelse($logs as $log)
-                    <tr class="align-top transition">
-                        <x-app-td :nowrap="true">{{ ($logs->firstItem() ?? 0) + $loop->index }}</x-app-td>
-                        <x-app-td :nowrap="true">{{ $log->created_at?->format('d/m/Y H:i:s') }}</x-app-td>
-                        <x-app-td :nowrap="true">{{ $log->user?->name ?? 'Système' }}</x-app-td>
-                        <x-app-td>{{ $log->action }}</x-app-td>
-                        <x-app-td>{{ $log->entity_type ?? '-' }}{{ $log->entity_id ? ' #'.$log->entity_id : '' }}</x-app-td>
-                        <x-app-td>{{ $log->route_name ?? '-' }}</x-app-td>
-                        <x-app-td>{{ $log->status_code ?? '-' }}</x-app-td>
-                        <x-app-td class="text-xs text-slate-600">
-                            <div><strong>Méthode:</strong> {{ $log->method }}</div>
-                            <div class="truncate max-w-xs"><strong>URL:</strong> {{ $log->url }}</div>
-                            <div><strong>IP:</strong> {{ $log->ip_address ?? '-' }}</div>
-                        </x-app-td>
-                    </tr>
-                @empty
-                    <tr>
-                        <td colspan="8" class="px-4 py-6 text-center text-slate-500">Aucune entrée d'audit pour ces filtres.</td>
-                    </tr>
-                @endforelse
-            </x-slot:body>
-        </x-app-table>
+            @empty
+                <tr><td colspan="7"><x-bo.empty title="Aucune entrée" icon="shield-check"/></td></tr>
+            @endforelse
+            </tbody>
+        </table>
     </div>
-
-    <div class="mt-4">
-        {{ $logs->links() }}
-    </div>
+    {{ $logs->links() }}
 </div>
 @endsection

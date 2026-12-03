@@ -1,44 +1,13 @@
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-    <meta charset="UTF-8">
-    <title>Nouvelle demande d'événement</title>
-</head>
-<body style="font-family: Arial, sans-serif; color: #333;">
-
-    <h2>Nouvelle demande d'événement</h2>
-
-    <p>
-        Une nouvelle demande d'événement a été soumise par 
-        <strong>{{ $event->contact_organisateur }}</strong>.
-    </p>
-
-    <hr>
-
-    <h3>Détails de l'événement</h3>
-
-    <p><strong>Nom de l'événement :</strong> {{ $event->nom_evenement }}</p>
-
-    <p><strong>Type d'événement :</strong> {{ $event->type_evenement }}</p>
-
-    <p><strong>Description :</strong><br>
-        {{ $event->description }}
-    </p>
-
-    <p><strong>Statut :</strong> {{ $event->statut }}</p>
-
-    @if($event->affiche)
-        <p><strong>Affiche :</strong></p>
-        <img src="{{ asset('storage/'.$event->affiche) }}" 
-             alt="Affiche de l'événement" 
-             style="max-width: 300px;">
-    @endif
-
-    <hr>
-
-    <p>
-        Merci de traiter cette demande dans les plus brefs délais.
-    </p>
-
-</body>
-</html>
+@component('emails.layout', ['title' => 'Nouvelle demande d\'événement', 'message' => $message])
+<h1 style="margin:0 0 6px; font-family: Poppins, Arial, sans-serif; font-size:22px; font-weight:700;">Nouvelle demande d'événement</h1>
+<p style="margin:0 0 18px; font-size:15px; color:#5C5C5C;">Soumise par <strong style="color:#0A0A0B;">{{ $event->contact_organisateur }}</strong>.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F4F1; border-radius:16px;">
+<tr><td style="padding:18px 20px; font-size:14px; line-height:22px;">
+    <div><strong>{{ $event->nom_evenement }}</strong> · {{ $event->type_evenement }}</div>
+    <div style="color:#5C5C5C; margin-top:6px;">{{ $event->description }}</div>
+</td></tr>
+</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:20px;"><tr><td align="center">
+    <a href="{{ route('demandeEvenement.index') }}" style="display:inline-block; background:#D10000; color:#FFFFFF; text-decoration:none; font-weight:600; font-size:15px; padding:14px 28px; border-radius:14px;">Traiter la demande</a>
+</td></tr></table>
+@endcomponent

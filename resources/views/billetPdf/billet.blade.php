@@ -1,421 +1,123 @@
+{{--
+    Billet officiel Kimia Ticket — modèle « Kimia Billets A4 » (variantes standard, vip, invitation).
+    Le billet est construit dans le repère du modèle : carte de 540 × 1100 unités (1 u = 0,2357 mm),
+    centrée sur une page A4. Toutes les positions viennent du fichier de référence.
+--}}
+@php
+    $u = fn (float $v): string => round($v * 0.2357, 2) . 'mm';
+    $v = $ticket['variant'];
+    $dark = $v === 'vip';
+    $c = [
+        'body' => $dark ? '#111113' : '#FFFFFF',
+        'ink' => $dark ? '#FFFFFF' : '#0A0A0B',
+        'label' => $dark ? '#8C8C93' : '#6E6E76',
+        'line' => $dark ? '#2B2B30' : '#ECECEF',
+        'hint' => $dark ? '#76767D' : '#9A9AA1',
+        'pay' => match ($v) { 'vip' => '#1F1F23', 'invitation' => '#FDECEC', default => '#F4F4F6' },
+        'qrBorder' => $dark ? '#FFFFFF' : '#E6E6EA',
+    ];
+    $badge = match ($v) {
+        'vip' => ['bg' => '#FFFFFF', 'fg' => '#0A0A0B'],
+        'invitation' => ['bg' => '#0A0A0B', 'fg' => '#FFFFFF'],
+        default => ['bg' => '#E10600', 'fg' => '#FFFFFF'],
+    };
+    $titleLen = mb_strlen($ticket['title']);
+    $titleSize = $titleLen <= 14 ? 25 : ($titleLen <= 20 ? 19 : ($titleLen <= 28 ? 15 : 12));
+@endphp
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
-    <title>Billet Événement - Style Boarding Pass</title>
-    <!-- Font Awesome 6 -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+<meta charset="UTF-8">
+<title>Billet {{ $ticket['code'] }} — Kimia Ticket</title>
+<style>
+    @font-face { font-family: 'Poppins'; font-weight: 700; src: url('{{ resource_path('fonts/Poppins_700Bold.ttf') }}') format('truetype'); }
+    @font-face { font-family: 'Inter'; font-weight: 400; src: url('{{ resource_path('fonts/Inter_400Regular.ttf') }}') format('truetype'); }
+    @font-face { font-family: 'Inter'; font-weight: 500; src: url('{{ resource_path('fonts/Inter_500Medium.ttf') }}') format('truetype'); }
+    @font-face { font-family: 'Inter'; font-weight: 600; src: url('{{ resource_path('fonts/Inter_600SemiBold.ttf') }}') format('truetype'); }
+    @font-face { font-family: 'Inter'; font-weight: 700; src: url('{{ resource_path('fonts/Inter_700Bold.ttf') }}') format('truetype'); }
 
-        body {
-            background: #EFF3F8;
-            font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            padding: 20px;
-        }
-
-        /* Ticket principal - style boarding pass */
-        .boarding-ticket {
-            max-width: 380px;
-            width: 100%;
-            background: white;
-            border-radius: 32px;
-            box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(0, 0, 0, 0.02);
-            overflow: hidden;
-            transition: transform 0.2s;
-            margin: 0 auto;
-        }
-
-        .boarding-ticket:hover {
-            transform: translateY(-3px);
-        }
-
-        /* En-tête avec image d'affiche en fond - couverture et centrage parfaits */
-        .pass-header {
-            position: relative;
-            padding: 24px 20px 20px;   /* espacement vertical ajusté */
-            color: white;
-            background-size: cover;
-            background-position: center;  /* centrage exact */
-            background-repeat: no-repeat;
-            z-index: 0;
-        }
-
-        /* Overlay sombre renforcé pour que le texte reste lisible quelle que soit l'image */
-        .pass-header::before {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: linear-gradient(135deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.6) 100%);
-            z-index: 1;
-        }
-
-        .pass-header > * {
-            position: relative;
-            z-index: 2;
-        }
-
-        .pass-type {
-            font-size: 12px;
-            font-weight: 600;
-            letter-spacing: 1.5px;
-            text-transform: uppercase;
-            opacity: 0.95;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 8px;
-        }
-
-        .pass-type i {
-            font-size: 14px;
-        }
-
-        .event-name {
-            font-size: 24px;
-            font-weight: 800;
-            margin: 16px 0 8px;
-            line-height: 1.25;
-            letter-spacing: -0.3px;
-            text-shadow: 0 2px 5px rgba(0,0,0,0.5); /* ombre forte pour contraste */
-        }
-
-        .ticket-ref {
-            font-size: 10px;
-            font-family: monospace;
-            background: rgba(255,255,255,0.2);
-            backdrop-filter: blur(4px);
-            display: inline-block;
-            padding: 4px 12px;
-            border-radius: 30px;
-            margin-top: 8px;
-        }
-
-        /* section centrale inspirée des aéroports */
-        .journey-section {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            background: #FFFFFF;
-            padding: 20px 20px 16px;
-            border-bottom: 2px dashed #E2E8F0;
-        }
-
-        .location {
-            text-align: center;
-            flex: 1;
-        }
-
-        .location-code {
-            font-size: 28px;
-            font-weight: 800;
-            color: #0F2B3D;
-            letter-spacing: 1px;
-        }
-
-        .location-city {
-            font-size: 11px;
-            font-weight: 500;
-            color: #5C6F87;
-            margin-top: 5px;
-        }
-
-        .journey-icon {
-            font-size: 22px;
-            color: #94A3B8;
-            margin: 0 8px;
-        }
-
-        /* infos supplémentaires type vol */
-        .flight-info {
-            display: flex;
-            justify-content: space-between;
-            padding: 18px 20px;
-            background: #F9FCFE;
-            border-bottom: 1px solid #EFF3F8;
-            flex-wrap: wrap;
-            gap: 12px;
-            
-        }
-
-        .info-chip {
-            text-align: center;
-            min-width: 65px;
-            margin-bottom: 5px;
-        }
-
-        .chip-label {
-            font-size: 9px;
-            font-weight: 700;
-            text-transform: uppercase;
-            color: #7F8FA4;
-            letter-spacing: 0.8px;
-            
-        }
-
-        .chip-value {
-            font-size: 15px;
-            font-weight: 700;
-            color: #1E2F3E;
-        }
-
-        /* participant */
-        .passenger-block {
-            padding: 18px 20px;
-            background: white;
-            border-bottom: 1px solid #EDF2F7;
-            display: flex;
-            align-items: center;
-            gap: 14px;
-        }
-
-        .passenger-icon {
-            background: #EFF6FF;
-            width: 44px;
-            height: 44px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: 40px;
-            color: #2C6E9E;
-            font-size: 20px;
-        }
-
-        .passenger-detail {
-            flex: 1;
-        }
-
-        .passenger-label {
-            font-size: 8px;
-            font-weight: 700;
-            text-transform: uppercase;
-            color: #6F8FAC;
-            letter-spacing: 0.5px;
-            margin-bottom: 4px;
-        }
-
-        .passenger-name {
-            font-size: 16px;
-            font-weight: 800;
-            color: #0F2A3B;
-        }
-
-        /* QR code */
-        .qr-boarding {
-            padding: 22px 20px 18px;
-            text-align: center;
-            background: white;
-            border-bottom: 1px solid #ECF3F9;
-        }
-
-        .qr-container {
-            display: inline-block;
-            background: white;
-            padding: 8px;
-            border-radius: 24px;
-            box-shadow: 0 8px 18px -8px rgba(0, 0, 0, 0.1);
-        }
-
-        .qr-image {
-            width: 110px;
-            height: 110px;
-            display: block;
-            margin: 0 auto;
-        }
-
-        .qr-caption {
-            font-size: 9px;
-            font-weight: 600;
-            color: #2C6280;
-            margin-top: 12px;
-            letter-spacing: 0.5px;
-        }
-
-        /* détails transaction */
-        .transaction-details {
-            padding: 16px 20px;
-            background: #FEFEFE;
-        }
-
-        .detail-row {
-            display: flex;
-            justify-content: space-between;
-            font-size: 10px;
-            padding: 8px 0;
-            border-bottom: 1px dashed #EFF3F8;
-        }
-
-        .detail-label {
-            color: #6E85A0;
-            font-weight: 500;
-        }
-
-        .detail-value {
-            font-weight: 700;
-            color: #1C3C54;
-        }
-
-        /* sécurité / footer */
-        .security-footer {
-            background: #F1F5F9;
-            padding: 14px 20px;
-            text-align: center;
-            font-size: 7px;
-            color: #5A6F89;
-            font-weight: 600;
-            text-transform: uppercase;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            letter-spacing: 0.3px;
-        }
-
-        .brand {
-            font-weight: 800;
-            color: #1F6E8C;
-            font-size: 9px;
-        }
-
-        .dashed-divider {
-            height: 2px;
-            background: repeating-linear-gradient(90deg, #CBD5E1, #CBD5E1 8px, transparent 8px, transparent 16px);
-        }
-
-        /* impression */
-        @media print {
-            body {
-                background: white;
-                padding: 0;
-            }
-            .boarding-ticket {
-                box-shadow: none;
-                max-width: 85mm;
-                margin: 0 auto;
-                border-radius: 12px;
-            }
-            .pass-header::before {
-                background: rgba(0,0,0,0.6);
-            }
-        }
-    </style>
+    @page { margin: 0; }
+    html, body { margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: #EEEFF3; color: {{ $c['ink'] }}; }
+    .page { position: relative; width: 210mm; height: 296mm; background: #EEEFF3; }
+    .card { position: absolute; left: 41.3mm; top: 18.9mm; width: {{ $u(540) }}; height: {{ $u(1100) }};
+            background: {{ $c['body'] }}; border-radius: {{ $u(36) }}; }
+    .abs { position: absolute; }
+    .header { left: 0; top: 0; width: {{ $u(540) }}; height: {{ $u(300) }}; }
+    .header img { width: {{ $u(540) }}; height: {{ $u(300) }}; }
+    .caps { text-transform: uppercase; letter-spacing: 1.3px; }
+    .label { font-size: 5.6pt; font-weight: 600; letter-spacing: 1.4px; text-transform: uppercase; color: {{ $c['label'] }}; }
+    .value { font-size: 9.6pt; font-weight: 700; color: {{ $c['ink'] }}; white-space: nowrap; }
+    .line { height: 0; border-top: 0.6pt solid {{ $c['line'] }}; }
+    .notch { width: {{ $u(34) }}; height: {{ $u(34) }}; border-radius: {{ $u(17) }}; background: #EEEFF3; }
+</style>
 </head>
 <body>
+<div class="page">
+    <div class="card">
+        {{-- ===== En-tête (illustration du modèle) ===== --}}
+        <div class="abs header"><img src="{{ $ticket['header_image'] }}" alt=""></div>
+        @if($ticket['symbol_white'])
+            <img class="abs" src="{{ $ticket['symbol_white'] }}" style="left: {{ $u(27) }}; top: {{ $u(26) }}; height: {{ $u(31) }};" alt="">
+        @endif
+        <div class="abs caps" style="left: {{ $u(58) }}; top: {{ $u(34) }}; font-size: 6.4pt; font-weight: 700; letter-spacing: 1.6px; color: #FFFFFF;">Billet électronique</div>
+        <div class="abs" style="right: {{ $u(27) }}; top: {{ $u(26) }}; padding: {{ $u(8) }} {{ $u(16) }} {{ $u(7) }}; border: 0.7pt solid rgba(255,255,255,0.45); border-radius: {{ $u(15) }};
+             font-size: 6.3pt; font-weight: 700; letter-spacing: 1.2px; line-height: 1; color: #FFFFFF; white-space: nowrap;">#{{ $ticket['code'] }}</div>
 
-<div class="boarding-ticket">
-    <!-- En-tête avec image d'affiche en fond (cover + center) -->
-    @php
-        $hasPoster = !empty($ticket['photo_affiche']);
-        $posterUrl = $hasPoster ? (env('ENV_POINT_URL') . '/storage/app/public/' . $ticket['photo_affiche']) : '';
-    @endphp
+        <div class="abs" style="left: {{ $u(27) }}; right: {{ $u(140) }}; bottom: {{ $u(1100 - 244) }}; font-family: 'Poppins', sans-serif; font-weight: 700;
+             font-size: {{ $titleSize }}pt; line-height: 1.02; color: #FFFFFF;">{{ $ticket['title'] }}</div>
+        <div class="abs" style="left: {{ $u(27) }}; top: {{ $u(252) }}; right: {{ $u(27) }}; font-size: 7.4pt; font-weight: 500; color: #FFFFFF; white-space: nowrap;">{{ $ticket['subtitle'] }}</div>
+        <div class="abs" style="right: {{ $u(27) }}; top: {{ $u(210) }}; padding: {{ $u(9) }} {{ $u(12) }} {{ $u(8) }}; background: {{ $badge['bg'] }}; border-radius: {{ $u(6) }};
+             font-size: 6.4pt; font-weight: 700; letter-spacing: 1.4px; line-height: 1; color: {{ $badge['fg'] }}; white-space: nowrap;">{{ $ticket['badge'] }}</div>
 
-    <div class="pass-header" 
-         @if($hasPoster) style="background-image: url('{{ $posterUrl }}'); background-size: cover; background-position: center;" 
-         @else style="background: linear-gradient(125deg, #0B1A2F, #1F3A4B);" @endif>
-        <div class="pass-type">
-            <span><i class="fas fa-ticket-alt"></i> BILLET ÉLECTRONIQUE</span>
-            <span><i class="fas fa-mobile-alt"></i> SCAN@ENTRY</span>
-        </div>
-        <div class="event-name">{{ $ticket['event_name'] ?? 'SPECTACLE LIVE' }}</div>
-        <div class="ticket-ref">#{{ $ticket['ticket_id'] ?? 'KM' . rand(10000,99999) }}</div>
-    </div>
+        {{-- ===== Informations ===== --}}
+        <div class="abs label" style="left: {{ $u(27) }}; top: {{ $u(323) }};">Date</div>
+        <div class="abs value" style="left: {{ $u(27) }}; top: {{ $u(341) }};">{{ $ticket['date_courte'] }}</div>
+        <div class="abs label" style="left: {{ $u(206) }}; top: {{ $u(323) }};">Heure</div>
+        <div class="abs value" style="left: {{ $u(206) }}; top: {{ $u(341) }};">{{ $ticket['event_time'] }}</div>
+        <div class="abs label" style="left: {{ $u(385) }}; top: {{ $u(323) }};">Places</div>
+        <div class="abs value" style="left: {{ $u(385) }}; top: {{ $u(341) }}; font-size: 8.6pt; font-weight: 600;">{{ $ticket['places'] }}</div>
+        <div class="abs line" style="left: {{ $u(27) }}; right: {{ $u(27) }}; top: {{ $u(380) }};"></div>
 
-    <!-- Section inspiration "aéroport" -->
-    <div class="journey-section">
-        <div class="location">
-            <div class="location-code">Adresse</div>
-            <div class="location-city">{{ $ticket['location'] ?? 'Lieu principal' }}</div>
-        </div>
-        <div class="journey-icon">
-            <i class="fas fa-arrow-right"></i>
-        </div>
-        <div class="location">
-            <div class="location-code">{{$ticket['event_name']}}</div>
-            <div class="location-city">{{ $ticket['gate_info'] ?? 'Scannez QR' }}</div>
-        </div>
-    </div>
+        <div class="abs label" style="left: {{ $u(27) }}; top: {{ $u(397) }};">Lieu</div>
+        <div class="abs value" style="left: {{ $u(27) }}; right: {{ $u(27) }}; top: {{ $u(415) }}; font-size: 8.6pt; font-weight: 600; white-space: normal;">{{ $ticket['lieu'] }}</div>
+        <div class="abs line" style="left: {{ $u(27) }}; right: {{ $u(27) }}; top: {{ $u(455) }};"></div>
 
-    <!-- Infos style vol -->
-    <div class="flight-info">
-        <div class="info-chip">
-            <div class="chip-label"><i class="far fa-calendar-alt"></i> DATE</div>
-            <div class="chip-value">{{ $ticket['event_date'] ?? '--/--/----' }}</div>
-        </div>
-        <div class="info-chip">
-            <div class="chip-label"><i class="far fa-clock"></i> HEURE</div>
-            <div class="chip-value">{{ $ticket['event_time'] ?? '--:--' }}</div>
-        </div>
-        <div class="info-chip">
-            <div class="chip-label"><i class="fas fa-tag"></i> CATÉGORIE</div>
-            <div class="chip-value">{{ $ticket['type'] ?? 'Standard' }}</div>
-        </div>
-        <div class="info-chip">
-            <div class="chip-label"><i class="fas fa-chair"></i> PLACE / QTE</div>
-            <div class="chip-value">{{ $ticket['quantity'] ?? 1 }} billet(s)</div>
-        </div>
-    </div>
+        <div class="abs label" style="left: {{ $u(27) }}; top: {{ $u(472) }};">Titulaire</div>
+        <div class="abs value" style="left: {{ $u(27) }}; width: {{ $u(340) }}; top: {{ $u(489) }}; font-size: 11pt; overflow: hidden;">{{ $ticket['user_name'] }}</div>
+        <div class="abs label" style="left: {{ $u(385) }}; top: {{ $u(472) }};">Catégorie</div>
+        <div class="abs value" style="left: {{ $u(385) }}; width: {{ $u(135) }}; top: {{ $u(491) }}; font-size: 8.6pt; font-weight: 600; overflow: hidden;">{{ $ticket['categorie'] }}</div>
 
-    <!-- Participant -->
-    <div class="passenger-block">
-            <i class="fas fa-user-check"></i>
-       
-        <div class="passenger-detail">
-            <div class="passenger-label">TITULAIRE</div>
-            <div class="passenger-name">{{ $ticket['user_name'] ?? 'Participant' }}</div>
-        </div>
-        <div style="font-size: 10px; color:#2A6F8F;">
-            <i class="fas fa-check-circle"></i>
-        </div>
-    </div>
+        {{-- ===== Perforation ===== --}}
+        <div class="abs caps" style="left: 0; width: {{ $u(540) }}; top: {{ $u(560) }}; text-align: center; font-size: 5.2pt; font-weight: 500; letter-spacing: 1.5px; color: {{ $c['hint'] }};">Détachez-moi · Contrôle à l'entrée</div>
+        <div class="abs" style="left: {{ $u(34) }}; right: {{ $u(34) }}; top: {{ $u(598) }}; height: 0; border-top: 0.9pt dashed {{ $dark ? '#3A3A40' : '#D9D9DE' }};"></div>
+        <div class="abs notch" style="left: {{ $u(-17) }}; top: {{ $u(581) }};"></div>
+        <div class="abs notch" style="right: {{ $u(-17) }}; top: {{ $u(581) }};"></div>
 
-    <!-- QR Code -->
-    <div class="qr-boarding">
-        <div class="qr-container">
-            <img src="{{ $ticket['qrcode_url'] }}" class="qr-image">
+        {{-- ===== QR code (noir sur blanc, symbole au centre) ===== --}}
+        <div class="abs" style="left: {{ $u(137) }}; top: {{ $u(626) }}; width: {{ $u(266) }}; height: {{ $u(266) }}; background: #FFFFFF;
+             border: 0.8pt solid {{ $c['qrBorder'] }}; border-radius: {{ $u(20) }};">
+            <img src="{{ $ticket['qr_logo_url'] }}" style="position: absolute; left: {{ $u(9) }}; top: {{ $u(9) }}; width: {{ $u(248) }}; height: {{ $u(248) }};" alt="QR {{ $ticket['code'] }}">
         </div>
-        <div class="qr-caption">
-            <i class="fas fa-qrcode"></i> PRÉSENTEZ CE CODE À L'ENTRÉE
-        </div>
-        <div style="font-size: 8px; color:#7B8FA2; margin-top: 6px;">ID unique: {{ $ticket['ticket_id'] ?? '000000' }}</div>
-    </div>
+        <div class="abs caps" style="left: 0; width: {{ $u(540) }}; top: {{ $u(914) }}; text-align: center; font-size: 6.8pt; font-weight: 700; letter-spacing: 1.4px; color: #E10600;">Présente ce code à l'entrée</div>
+        <div class="abs" style="left: 0; width: {{ $u(540) }}; top: {{ $u(938) }}; text-align: center; font-size: 6.2pt; font-weight: 500; color: {{ $c['label'] }};">ID unique : {{ $ticket['code'] }}</div>
 
-    <div class="dashed-divider"></div>
+        {{-- ===== Paiement ===== --}}
+        <div class="abs" style="left: {{ $u(20) }}; top: {{ $u(976) }}; width: {{ $u(500) }}; height: {{ $u(60) }}; background: {{ $c['pay'] }}; border-radius: {{ $u(14) }};"></div>
+        @foreach([[37, 'Prix payé', $ticket['prix_paye']], [203, 'Paiement', $ticket['paiement']], [368, 'Acheté le', $ticket['achete_le']]] as [$x, $l, $val])
+            <div class="abs label" style="left: {{ $u($x) }}; top: {{ $u(988) }}; font-size: 5pt;">{{ $l }}</div>
+            <div class="abs value" style="left: {{ $u($x) }}; top: {{ $u(1006) }}; font-size: 7.4pt;">{{ $val }}</div>
+        @endforeach
 
-    <!-- Détails transaction -->
-    <div class="transaction-details">
-        <div class="detail-row">
-            <span class="detail-label"><i class="fas fa-receipt"></i> Date d'achat</span>
-            <span class="detail-value">{{ $ticket['purchase_date'] ?? date('d/m/Y H:i') }}</span>
-        </div>
-        <div class="detail-row">
-            <span class="detail-label">Prix unitaire</span>
-            <span class="detail-value">{{ $ticket['price'] ?? '0' }} {{ $ticket['devise'] ?? 'FC' }}</span>
-        </div>
-        <div class="detail-row">
-            <span class="detail-label">Total payé</span>
-            <span class="detail-value">{{ $ticket['total'] ?? '0' }} {{ $ticket['devise'] ?? 'FC' }}</span>
-        </div>
-       
-    </div>
-
-    <!-- Footer sécurité -->
-    <div class="security-footer">
-        <span><i class="fas fa-lock"></i> BILLET</span>
-        <span class="brand">KIMIA TICKETS</span>
-        <span><i class="fas fa-check-double"></i> SÉCURISÉ</span>
+        {{-- ===== Pied ===== --}}
+        @if($ticket['symbol_red'])
+            <img class="abs" src="{{ $ticket['symbol_red'] }}" style="left: {{ $u(27) }}; top: {{ $u(1052) }}; height: {{ $u(26) }};" alt="">
+        @endif
+        <div class="abs" style="left: {{ $u(58) }}; top: {{ $u(1051) }}; font-size: 6.4pt; font-weight: 700; color: {{ $c['ink'] }};">Billet sécurisé Kimia Ticket</div>
+        <div class="abs" style="left: {{ $u(58) }}; top: {{ $u(1068) }}; font-size: 5pt; color: {{ $c['label'] }};">Personnel · non transférable · valable {{ $ticket['quantity'] > 1 ? 'pour ' . $ticket['quantity'] . ' entrées' : 'une seule fois' }}</div>
+        <div class="abs" style="right: {{ $u(27) }}; top: {{ $u(1051) }}; font-size: 6.4pt; font-weight: 700; color: #E10600;">{{ $ticket['site'] }}</div>
+        <div class="abs" style="right: {{ $u(27) }}; top: {{ $u(1068) }}; font-size: 5pt; color: {{ $c['label'] }};">WhatsApp {{ $ticket['whatsapp'] }}</div>
     </div>
 </div>
-
 </body>
 </html>

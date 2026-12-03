@@ -43,6 +43,7 @@ class NewPasswordController extends Controller
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function (User $user) use ($request) {
                 $user->forceFill([
+                    'must_change_password' => false,
                     'password' => Hash::make($request->password),
                     'remember_token' => Str::random(60),
                 ])->save();
