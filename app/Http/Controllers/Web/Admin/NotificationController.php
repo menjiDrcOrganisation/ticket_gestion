@@ -13,14 +13,66 @@ use Illuminate\Validation\ValidationException;
 
 class NotificationController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $validated = $request->validate([
+            'date_debut' => ['nullable', 'date'],
+            'date_fin' => ['nullable', 'date', 'after_or_equal:date_debut'],
+        ]);
+
         return view('admin.notifications.index', [
             'campaigns' => NotificationCampaign::with(['recipients', 'event', 'group'])
+                ->when(isset($validated['date_debut']), fn ($query) => $query->whereDate('created_at', '>=', $validated['date_debut']))
+                ->when(isset($validated['date_fin']), fn ($query) => $query->whereDate('created_at', '<=', $validated['date_fin']))
                 ->latest()
-                ->paginate(15),
+                ->paginate(15)
+                ->withQueryString(),
             'groups' => NotificationGroup::orderBy('name')->get(),
             'events' => Evenement::orderByDesc('date_debut')->get(['id', 'nom', 'date_debut']),
+            'dateDebut' => $request->query('date_debut', ''),
+            'dateFin' => $request->query('date_fin', ''),
+        ]);
+    }
+
+    public function report(Request $request)
+    {
+        $validated = $request->validate([
+            'date_debut' => ['nullable', 'date'],
+            'date_fin' => ['nullable', 'date', 'after_or_equal:date_debut'],
+        ]);
+        $campaigns = NotificationCampaign::with(['recipients', 'event', 'group'])
+            ->when(isset($validated['date_debut']), fn ($query) => $query->whereDate('created_at', '>=', $validated['date_debut']))
+            ->when(isset($validated['date_fin']), fn ($query) => $query->whereDate('created_at', '<=', $validated['date_fin']))
+            ->latest()
+            ->get();
+
+        return view('reports.printable', [
+            'title' => 'Rapport des notifications',
+            'subtitle' => 'Campagnes créées dans la période filtrée',
+            'generatedAt' => now(),
+            'backUrl' => route('admin.notifications.index', $request->query()),
+            'summary' => [
+                'Campagnes' => $campaigns->count(),
+                'Envoyées' => $campaigns->whereNotNull('sent_at')->count(),
+                'Planifiées' => $campaigns->whereNull('sent_at')->whereNull('cancelled_at')->whereNotNull('scheduled_at')->count(),
+                'Annulées' => $campaigns->whereNotNull('cancelled_at')->count(),
+                'Destinataires' => $campaigns->sum(fn ($campaign) => $campaign->recipients->count()),
+            ],
+            'sections' => [[
+                'title' => null,
+                'columns' => ['Campagne', 'Canaux', 'Déclencheur', 'Événement / groupe', 'Créée le', 'Traitée le', 'Destinataires', 'Envois réussis', 'Échecs'],
+                'rows' => $campaigns->map(fn (NotificationCampaign $campaign) => [
+                    $campaign->name,
+                    implode(', ', $campaign->channels ?? []),
+                    $campaign->trigger,
+                    $campaign->event?->nom ?? $campaign->group?->name ?? '—',
+                    $campaign->created_at?->format('d/m/Y H:i'),
+                    $campaign->sent_at?->format('d/m/Y H:i') ?? '—',
+                    $campaign->recipients->count(),
+                    $campaign->recipients->sum(fn ($recipient) => (int) ($recipient->email_status === 'sent') + (int) ($recipient->sms_status === 'sent')),
+                    $campaign->recipients->sum(fn ($recipient) => (int) ($recipient->email_status === 'failed') + (int) ($recipient->sms_status === 'failed')),
+                ])->all(),
+            ]],
         ]);
     }
 

@@ -66,6 +66,58 @@ class PagesRenderTest extends TestCase
         }
     }
 
+    public function test_rapport_transactions_filtre_la_periode_et_peut_etre_imprime(): void
+    {
+        $included = Transaction::firstOrFail();
+        $excluded = Transaction::where('id', '!=', $included->id)->firstOrFail();
+        $included->forceFill(['created_at' => '2001-02-03 12:00:00'])->save();
+        $excluded->forceFill(['created_at' => '2001-02-02 12:00:00'])->save();
+        $admin = User::where('email', 'admin@kimiaticket.test')->firstOrFail();
+
+        $this->actingAs($admin)
+            ->get(route('transactions.index', [
+                'date_debut' => '2001-02-03',
+                'date_fin' => '2001-02-03',
+            ]))
+            ->assertOk()
+            ->assertSee('name="date_debut" value="2001-02-03"', false)
+            ->assertSee('name="date_fin" value="2001-02-03"', false)
+            ->assertSee('formaction="'.route('transactions.report').'"', false);
+
+        $this->actingAs($admin)
+            ->get(route('transactions.report', [
+                'date_debut' => '2001-02-03',
+                'date_fin' => '2001-02-03',
+            ]))
+            ->assertOk()
+            ->assertSee($included->reference)
+            ->assertDontSee($excluded->reference)
+            ->assertSee('Imprimer / Enregistrer en PDF');
+
+        $this->actingAs($admin)
+            ->get(route('transactions.report'))
+            ->assertSessionHasErrors(['date_debut', 'date_fin']);
+    }
+
+    public function test_rapports_operationnels_sont_imprimables(): void
+    {
+        $admin = User::where('email', 'admin@kimiaticket.test')->firstOrFail();
+
+        foreach ([
+            route('portefeulle.report', ['q' => 'event', 'date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+            route('evenements.report', ['statut' => 'ouvert', 'date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+            route('scanneur.historique.report', ['resultat' => 'accepte', 'date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+            route('demandeEvenement.report', ['statut' => 'en_attente', 'date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+            route('dmd_retrait.report', ['statut' => 'en_attente', 'devise' => 'CDF', 'date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+            route('admin.notifications.report', ['date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+        ] as $url) {
+            $this->actingAs($admin)
+                ->get($url)
+                ->assertOk()
+                ->assertSee('Imprimer / Enregistrer en PDF');
+        }
+    }
+
     public function test_pages_super_administrateur_en_lecture(): void
     {
         $super = User::where('role', 'super_admin')->first();

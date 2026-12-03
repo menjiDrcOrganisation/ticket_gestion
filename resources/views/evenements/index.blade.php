@@ -27,11 +27,16 @@
 <div class="card">
     <x-bo.filters>
         @if($status)<input type="hidden" name="statut" value="{{ $status }}">@endif
+        @if($archives)<input type="hidden" name="archives" value="1">@endif
+        @if(request()->boolean('non_attribues'))<input type="hidden" name="non_attribues" value="1">@endif
         <div class="min-w-[220px] flex-1">
             <label class="label">Recherche</label>
             <input name="q" value="{{ $search }}" class="input" placeholder="Nom, lieu, organisateur…">
         </div>
         <x-bo.select name="type_evenement_id" label="Type" :options="$typeEvenements->pluck('nom_type', 'id')" :value="$typeEvenementId" placeholder="Tous" class="w-48"/>
+        <div><label class="label">Date de début</label><input type="date" name="date_debut" value="{{ $dateDebut }}" class="input"></div>
+        <div><label class="label">Date de fin</label><input type="date" name="date_fin" value="{{ $dateFin }}" class="input"></div>
+        <button type="submit" formaction="{{ route('evenements.report') }}" formmethod="get" class="btn-outline btn-sm h-[42px] px-4"><x-heroicon-o-printer class="h-4 w-4"/> Rapport</button>
     </x-bo.filters>
 
     <div class="overflow-x-auto">
