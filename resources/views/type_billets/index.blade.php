@@ -61,3 +61,25 @@
     </form>
 </x-bo.modal>
 @endsection
+
+@push('scripts')
+<script>
+(() => {
+    const table = document.querySelector('.card table.table');
+    const firstRow = table?.tBodies[0]?.rows[0];
+    if (!table || !firstRow || table.tBodies[0].querySelector('td[colspan]')) return;
+
+    const rowHeight = firstRow.getBoundingClientRect().height;
+    const availableHeight = window.innerHeight - table.getBoundingClientRect().top - 180;
+    const perPage = Math.max(1, Math.min(6, Math.floor(availableHeight / rowHeight)));
+    const currentPerPage = Number(new URLSearchParams(window.location.search).get('per_page') || 6);
+
+    if (perPage !== currentPerPage) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('per_page', perPage);
+        url.searchParams.set('page', 1);
+        window.location.replace(url);
+    }
+})();
+</script>
+@endpush

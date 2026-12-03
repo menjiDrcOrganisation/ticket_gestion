@@ -14,8 +14,13 @@ class TypeEvenementController extends Controller
 {
     public function index(): View
     {
-        $typeEvenements = TypeEvenement::orderBy('nom_type')->get()
-            ->map(fn ($t) => $t->setAttribute('evenements_count', Evenement::withTrashed()->where('type_evenement_id', $t->id)->count()));
+        $typeEvenements = TypeEvenement::orderBy('nom_type')
+            ->paginate(12)
+            ->withQueryString();
+
+        $typeEvenements->getCollection()->transform(
+            fn ($t) => $t->setAttribute('evenements_count', Evenement::withTrashed()->where('type_evenement_id', $t->id)->count())
+        );
 
         return view('typeEvenement.index', compact('typeEvenements'));
     }

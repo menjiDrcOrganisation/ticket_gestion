@@ -15,15 +15,16 @@ class TypeBilletController extends Controller
     public function index(Request $request)
     {
         $search = trim((string) $request->query('q', ''));
+        $perPage = max(1, min(6, (int) $request->query('per_page', 6)));
 
         $typeBillets = TypeBillet::query()
             ->withCount('evenement_type_billet as evenements_count')
             ->when($search !== '', fn ($q) => $q->where('nom_type', 'like', "%{$search}%"))
             ->orderBy('nom_type')
-            ->paginate(15)
+            ->paginate($perPage)
             ->withQueryString();
 
-        return view('type_billets.index', compact('typeBillets', 'search'));
+        return view('type_billets.index', compact('typeBillets', 'search', 'perPage'));
     }
 
     /** Billet modèle (aperçu ou téléchargement) : rendu immédiat avec des données fictives, sans achat. */

@@ -34,7 +34,7 @@ class DemandeEvenementController extends Controller
                 $query->where('type_evenement', $typeEvenement);
             })
             ->latest()
-            ->paginate(10)
+            ->paginate(15)
             ->withQueryString();
 
         $typeEvenements = DemandeEvenement::query()

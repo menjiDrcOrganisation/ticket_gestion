@@ -30,6 +30,7 @@
             </tbody>
         </table>
     </div>
+    {{ $organisateurs->links() }}
 </div>
 
 <div class="card">
