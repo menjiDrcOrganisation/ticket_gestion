@@ -77,26 +77,217 @@ anciennes vues) sont remplacés par des équivalents ; les tests indépendants d
 
 ---
 
-## 2. Installation
+## 2. Lancer le projet en local
+
+Ce guide part d'une machine vierge et va jusqu'à un back-office qui tourne avec des données de démonstration,
+un paiement simulé et des billets PDF générés. Comptez 15 à 20 minutes la première fois.
+
+### 2.1 Prérequis
+
+| Outil | Version | Vérifier avec |
+|---|---|---|
+| PHP | 8.2 ou plus (la CI utilise 8.3) | `php -v` |
+| Composer | 2.x | `composer -V` |
+| Node.js + npm | Node 20 conseillé (celui de la CI) | `node -v` et `npm -v` |
+| Git | toute version récente | `git --version` |
+| Base de données | SQLite (le plus simple en local) **ou** MySQL / MariaDB | — |
+
+**Extensions PHP nécessaires** : `mbstring`, `openssl`, `pdo_sqlite` (ou `pdo_mysql`), `sqlite3`, `gd` (images du PDF
+et QR code), `dom`, `fileinfo` (contrôle des fichiers téléversés), `bcmath`, `intl`, `zip`, `curl`.
+Vérifier : `php -m`. Il faut que ce soit le PHP **de la ligne de commande** qui ait ces extensions.
+
+> **Windows avec WAMP** : le PHP en ligne de commande utilise son propre `php.ini`
+> (`C:\wamp64\bin\php\php8.x.x\php.ini`), différent de celui d'Apache. Décommentez-y les lignes
+> `extension=gd`, `extension=intl`, `extension=fileinfo`, `extension=pdo_sqlite`, `extension=sqlite3`, `extension=zip`,
+> puis ajoutez ce dossier PHP au `PATH` Windows pour que `php` réponde dans un terminal.
+
+### 2.2 Récupérer le code
 
 ```bash
-composer install
-npm install && npm run build
-cp .env.example .env && php artisan key:generate
-# configurer la base (MySQL en production), le mail, les passerelles de paiement
-php artisan migrate --force
-php artisan db:seed --force        # types, catégories, super admin (SUPER_ADMIN_*)
-php artisan storage:link
+git clone https://github.com/menjiDrcOrganisation/ticket_gestion.git
+cd ticket_gestion
+git checkout refonte/kimia        # ou la branche sur laquelle vous travaillez
 ```
 
-Démo locale (données réalistes générées par les vrais services) :
+### 2.3 Installer les dépendances
 
 ```bash
-php artisan migrate:fresh --seed   # APP_ENV=local → DemoSeeder inclus
-# superviseur@kimiaticket.test / Super12345 · admin@kimiaticket.test / Admin12345 · organisateur@kimiaticket.test / Organi12345
+composer install                  # dépendances PHP (dossier vendor/)
+npm install                       # dépendances front (dossier node_modules/) + hook git husky
 ```
 
-### Production — processus à lancer
+`npm install` active aussi le hook **pre-commit** (husky) qui lance Pint : un commit est refusé si le style PHP
+n'est pas conforme. Corriger avec `php vendor/bin/pint`, puis `git add` les fichiers et recommitter.
+
+### 2.4 Créer le fichier `.env`
+
+```bash
+cp .env.example .env              # Windows PowerShell : Copy-Item .env.example .env
+php artisan key:generate          # remplit APP_KEY
+```
+
+Le `.env` n'est jamais commité (il est dans `.gitignore`). Ne le partagez pas : il contiendra des clés de paiement
+et des mots de passe. Pour le local, voici les valeurs à vérifier ou modifier :
+
+```dotenv
+APP_ENV=local                     # indispensable : active les données de démo et le paiement simulé
+APP_DEBUG=true
+APP_URL=http://127.0.0.1:8000     # doit correspondre à l'adresse utilisée dans le navigateur
+
+PAYMENT_GATEWAY=fake              # paiement simulé, aucun appel à MaishaPay ni FlexPay
+MAIL_MAILER=log                   # les e-mails sont écrits dans storage/logs/laravel.log au lieu d'être envoyés
+QUEUE_CONNECTION=database         # file d'attente en base (voir 2.7)
+```
+
+Laissez vides les clés MaishaPay, FlexPay et Twilio en local : elles ne servent pas avec `PAYMENT_GATEWAY=fake`,
+et sans Twilio le canal SMS est simplement désactivé.
+
+### 2.5 Configurer la base de données
+
+**Option A — SQLite (recommandée en local, rien à installer)**
+
+C'est la valeur par défaut de `.env.example` (`DB_CONNECTION=sqlite`). Créez le fichier de base :
+
+```bash
+touch database/database.sqlite    # Windows PowerShell : New-Item database\database.sqlite
+```
+
+**Option B — MySQL / MariaDB (plus proche de la production)**
+
+1. Créez une base vide, par exemple `kimia_ticket`, en `utf8mb4` (phpMyAdmin de WAMP ou en ligne de commande) :
+   ```sql
+   CREATE DATABASE kimia_ticket CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   ```
+2. Dans `.env`, remplacez le bloc base de données (et décommentez les lignes) :
+   ```dotenv
+   DB_CONNECTION=mysql
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_DATABASE=kimia_ticket
+   DB_USERNAME=root
+   DB_PASSWORD=                   # vide par défaut sous WAMP
+   ```
+
+### 2.6 Créer les tables et les données de démonstration
+
+```bash
+php artisan migrate:fresh --seed  # supprime puis recrée toutes les tables, puis remplit la base
+php artisan storage:link          # rend les affiches téléversées accessibles depuis /storage
+```
+
+Avec `APP_ENV=local`, le seeder crée les types d'événements et de billets, le super administrateur défini par
+`SUPER_ADMIN_*` dans `.env`, et un jeu de démonstration (événements, ventes, billets, scans) produit par les vrais
+services de l'application. Comptes de démonstration :
+
+| Rôle | E-mail | Mot de passe |
+|---|---|---|
+| Super administrateur (lecture seule) | `superviseur@kimiaticket.test` | `Super12345` |
+| Administrateur | `admin@kimiaticket.test` | `Admin12345` |
+| Organisateur | `organisateur@kimiaticket.test` | `Organi12345` |
+
+Ces comptes n'existent qu'en local : le `DemoSeeder` refuse de s'exécuter en production.
+`migrate:fresh` **efface toutes les données** : ne l'utilisez jamais sur une base partagée ou de production.
+
+### 2.7 Lancer l'application
+
+**Méthode rapide : une seule commande**
+
+```bash
+composer dev
+```
+
+Elle démarre en parallèle (arrêt de tout avec `Ctrl+C`) :
+
+| Processus | Rôle |
+|---|---|
+| `php artisan serve` | serveur web sur http://127.0.0.1:8000 |
+| `php artisan queue:listen` | file d'attente : génération des PDF, envoi des billets et e-mails |
+| `php artisan pail` | affichage des logs en direct |
+| `npm run dev` | Vite : recompile CSS et JS à chaque modification |
+
+> Sous Windows, `pail` (logs en direct) peut refuser de démarrer et `--kill-others` arrête alors tout le reste. Dans ce cas, utilisez la
+> méthode manuelle ci-dessous.
+
+**Méthode manuelle : un terminal par processus**
+
+```bash
+# Terminal 1 — serveur web
+php artisan serve
+
+# Terminal 2 — assets front (ou une seule fois : npm run build)
+npm run dev
+
+# Terminal 3 — file d'attente (sans elle, aucun billet ni e-mail n'est produit)
+php artisan queue:work --tries=3
+
+# Terminal 4 (facultatif) — tâches planifiées : expiration des commandes, réconciliation, notifications
+php artisan schedule:work
+```
+
+Ouvrez ensuite http://127.0.0.1:8000 et connectez-vous avec un compte de démonstration.
+
+**Avec WAMP (Apache) au lieu de `php artisan serve`** : la racine web doit pointer sur le dossier `public/`,
+pas sur la racine du projet. Créez un VirtualHost (WAMP → *Your VirtualHosts* → *VirtualHost Management*) avec
+le chemin `C:/wamp64/www/ticket_gestion/public`, puis mettez son adresse dans `APP_URL`. Lancez `npm run build`
+(ou gardez `npm run dev` ouvert) et le `queue:work` dans un terminal : Apache ne les remplace pas.
+
+### 2.8 Tester un achat de bout en bout en local
+
+Avec `PAYMENT_GATEWAY=fake`, le paiement est simulé : on peut suivre tout le parcours sans argent réel.
+
+1. Appelez l'API d'achat (section 4) depuis le site public en local, Postman ou `curl`.
+2. Le worker de file d'attente (`queue:work`) génère le PDF et « envoie » l'e-mail.
+3. Avec `MAIL_MAILER=log`, l'e-mail complet est écrit dans `storage/logs/laravel.log`.
+4. Le billet est visible dans le back-office (Transactions) et peut être scanné depuis le scanner.
+
+Si le site public tourne sur une autre adresse, ajoutez-la à `CORS_ALLOWED_ORIGINS`
+(par défaut `http://localhost:3000` et `http://localhost:5173`).
+
+**Tester un vrai fournisseur de paiement en local** : MaishaPay et FlexPay doivent pouvoir joindre votre machine
+pour envoyer leur callback. Exposez l'application par un tunnel (par exemple ngrok ou cloudflared) et indiquez son
+URL HTTPS dans `PAYMENT_CALLBACK_BASE_URL`. Utilisez les clés de **test** (`MOBILE_MONEY_GATEWAY_MODE=0`).
+
+### 2.9 Lancer les tests et le contrôle de style
+
+```bash
+php artisan test                  # base SQLite en mémoire + paiement simulé (voir phpunit.xml) : n'affecte pas votre base
+php vendor/bin/pint --test        # vérifie le style
+php vendor/bin/pint               # corrige le style
+```
+
+Les tests de rendu des pages ont besoin des assets compilés : lancez `npm run build` une fois avant `php artisan test`.
+La CI GitHub (`.github/workflows/ci.yml`) exécute les mêmes commandes, plus une analyse de sécurité Trivy, sur chaque
+push et pull request vers `main` et `dev`.
+
+### 2.10 Problèmes fréquents
+
+| Symptôme | Cause probable | Solution |
+|---|---|---|
+| `Vite manifest not found` | assets non compilés | `npm run build`, ou garder `npm run dev` ouvert |
+| Page sans style, ou styles d'une ancienne version | Vite pointe sur une autre adresse, ou cache | vérifier `APP_URL`, puis `php artisan optimize:clear` |
+| `No application encryption key has been specified` | `APP_KEY` vide | `php artisan key:generate` |
+| `could not find driver` | extension `pdo_sqlite` / `pdo_mysql` absente du PHP en ligne de commande | l'activer dans le `php.ini` du CLI (voir 2.1) |
+| `Database file at path ... does not exist` | fichier SQLite non créé | voir 2.5, option A |
+| `Access denied for user` (MySQL) | identifiants `DB_*` incorrects | corriger `.env`, puis `php artisan config:clear` |
+| Aucun billet / aucun e-mail après un achat | file d'attente arrêtée | lancer `php artisan queue:work` |
+| Les commandes non payées restent « en attente » | planificateur arrêté | lancer `php artisan schedule:work` |
+| Erreur à la génération du PDF ou du QR code | extension `gd` absente | l'activer, redémarrer le terminal |
+| Affiches d'événements introuvables (404) | lien `storage` manquant | `php artisan storage:link` |
+| Erreur 413 à l'envoi d'une affiche | limite PHP trop basse | augmenter `upload_max_filesize` et `post_max_size` (affiches : 5 Mo max) |
+| `.env` modifié sans effet | configuration en cache | `php artisan config:clear` |
+| Commit refusé par le hook | style Pint non conforme | `php vendor/bin/pint`, `git add`, recommitter |
+
+### 2.11 Production : processus à lancer
+
+Contrairement au local, en production :
+
+- `APP_ENV=production`, `APP_DEBUG=false`, base MySQL, vrai serveur SMTP (`MAIL_*`) ;
+- `PAYMENT_GATEWAY=maishapay` ou `flexpay` (`fake` est refusé hors local et tests) ;
+- installation : `composer install --no-dev --optimize-autoloader`, `npm ci && npm run build`,
+  `php artisan migrate --force`, `php artisan db:seed --force` (sans données de démo), `php artisan storage:link`,
+  puis `php artisan optimize`.
+
+Deux processus doivent tourner en permanence :
 
 ```cron
 * * * * * cd /chemin/app && php artisan schedule:run >> /dev/null 2>&1
@@ -106,19 +297,25 @@ php artisan migrate:fresh --seed   # APP_ENV=local → DemoSeeder inclus
 php artisan queue:work --tries=3 --max-time=3600   # superviser avec Supervisor / systemd
 ```
 
-Le planificateur expire les commandes non payées, réconcilie les paiements et envoie les notifications planifiées
-(dont le rappel J-1) ; la file d'attente envoie les billets et les e-mails d'accès, et régénère les PDF en échec. **Sans worker, les emails de billets ne partent pas.**
+Le planificateur expire les commandes non payées (chaque minute), réconcilie les paiements (toutes les 5 minutes) et
+envoie les notifications planifiées (dont le rappel J-1) ; la file d'attente envoie les billets et les e-mails d'accès,
+et régénère les PDF en échec. **Sans worker, les e-mails de billets ne partent pas.**
 
-### Variables clés (`.env.example`)
+### 2.12 Variables clés (`.env.example`)
 
 | Variable | Rôle |
 |---|---|
-| `PAYMENT_GATEWAY` | `maishapay` ou `flexpay` (`fake` refusé hors local/tests) |
+| `APP_ENV` | `local` active la démo et le paiement simulé ; `production` les interdit |
+| `PAYMENT_GATEWAY` | `maishapay`, `flexpay` ou `fake` (`fake` refusé hors local/tests) |
+| `PAYMENT_CALLBACK_BASE_URL` | URL publique utilisée pour les callbacks (tunnel, proxy) |
+| `MOBILE_MONEY_GATEWAY_MODE` | MaishaPay : `0` = test, `1` = production |
 | `MOBILE_MONEY_VERIFY_URL` | **Obligatoire** pour MaishaPay : sans elle, aucun paiement n'est confirmé |
 | `MOBILE_MONEY_CALLBACK_SECRET` / `FLEXPAY_CALLBACK_SECRET` | Secret HMAC des callbacks (en-tête `X-Signature`) |
 | `FLEXPAY_MERCHANT`, `FLEXPAY_TOKEN`, `FLEXPAY_PAYMENT_URL`, `FLEXPAY_CHECK_URL` | FlexPay — URL à confirmer avec la documentation marchand |
 | `KIMIA_COMMISSION_RATE` | Commission plateforme (0 par défaut : **à valider par la direction**) |
-| `SUPER_ADMIN_EMAIL` | Compte super administrateur (audit, gestion des admins) |
+| `KIMIA_RESERVATION_MINUTES` | Durée de réservation des places avant expiration d'une commande non payée (20 par défaut) |
+| `KIMIA_MAX_BILLETS_PAR_ACHAT` | Nombre maximal de billets par commande (20 par défaut) |
+| `SUPER_ADMIN_NAME`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | Compte super administrateur créé par le seeder (changer le mot de passe par défaut) |
 | `ACHAT_URL` | Site public d'achat (liens envoyés aux organisateurs) |
 | `SCANNEUR_EMAIL_DOMAIN` | Domaine des comptes contrôleurs générés |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | Canal SMS des notifications (vide = SMS désactivé) |
@@ -134,13 +331,6 @@ Le planificateur expire les commandes non payées, réconcilie les paiements et 
 | Super administrateur | Supervision en **lecture seule** : événements, organisateurs, transactions, activités, journal d'audit, notifications. Gère les comptes administrateurs. Ne crée ni ne modifie d'événement |
 | Administrateur | Gestion opérationnelle : crée les événements, gère les organisateurs, attribue chaque événement à un organisateur (à la création ou plus tard), transactions, retraits, notifications |
 | Organisateur | Ses événements attribués (suspendre / rouvrir), ventes, annulation et renvoi de billets, solde et retraits, scan |
-| Contrôleur | Scanner (thème nuit) et historique de ses événements |
-| Acheteur | Pas de compte : achète via le site public, reçoit son billet par email et lien mobile |
-
----|---|
-| Super administrateur | Tout + journal d'audit + gestion des administrateurs |
-| Administrateur | Événements, transactions, retraits, portefeuilles, comptes, organisateurs, scan |
-| Organisateur | Ses événements (suspendre / rouvrir), ventes, renvoi de billets, solde et retraits, scan |
 | Contrôleur | Scanner (thème nuit) et historique de ses événements |
 | Acheteur | Pas de compte : achète via le site public, reçoit son billet par email et lien mobile |
 
