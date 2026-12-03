@@ -1,105 +1,63 @@
-@extends('layouts.main')
-@section('title', 'Types de billets')
-
+@extends('layouts.backoffice')
+@section('title', 'Catégories de billets')
+@section('breadcrumb', 'Billetterie · Catégories')
 @section('content')
-<div class="container mx-auto px-6 py-10">
-    <div class="flex justify-between items-center mb-8">
-        <h1 class="text-3xl font-extrabold text-gray-800">Gestion des types de billets</h1>
-        <button onclick="openModal()" 
-                class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg shadow transition">
-            + Ajouter un Type de Billet
-        </button>
+<x-bo.page-header title="Catégories de billets" subtitle="Ex. : Entrée générale, VIP, Tribune d'honneur. Le prix se fixe par événement.">
+    <x-slot:actions><div x-data="{ open: false }" class="relative">
+        <button type="button" class="btn-outline" @click="open = ! open" @click.outside="open = false"><x-heroicon-o-eye class="h-4 w-4"/> Billet modèle</button>
+        <div x-show="open" x-cloak x-transition class="absolute right-0 z-20 mt-2 w-72 rounded-xl border border-line bg-white p-2 shadow-lg">
+            <p class="px-2 pb-2 text-xs text-ink-muted">Rendu immédiat avec des données fictives, sans achat.</p>
+            @foreach(['standard' => 'Standard', 'vip' => 'VIP', 'invitation' => 'Invitation'] as $cle => $libelle)
+                <div class="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-raised">
+                    <span class="text-sm font-medium">{{ $libelle }}</span>
+                    <span class="inline-flex gap-1">
+                        <a href="{{ route('type_billet.modele', $cle) }}" target="_blank" rel="noopener" class="btn-icon" title="Aperçu du billet {{ $libelle }}"><x-heroicon-o-eye class="h-4 w-4"/></a>
+                        <a href="{{ route('type_billet.modele', [$cle, 'telecharger' => 1]) }}" class="btn-icon" title="Télécharger le billet {{ $libelle }}"><x-heroicon-o-arrow-down-tray class="h-4 w-4"/></a>
+                    </span>
+                </div>
+            @endforeach
+        </div>
     </div>
-
-    <form method="GET" action="{{ route('type_billet.index') }}" class="mb-6 grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-12 md:items-end">
-        <div class="md:col-span-8">
-            <label for="q" class="mb-1.5 block text-sm font-medium text-slate-600">Recherche</label>
-            <x-app-input id="q" name="q" :value="$search" placeholder="Rechercher un type de billet..." wrapperClass="mb-0" />
-        </div>
-
-        <div class="md:col-span-4 flex gap-2">
-            <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700">
-                Filtrer
-            </button>
-            <a href="{{ route('type_billet.index') }}" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
-                Réinitialiser
-            </a>
-        </div>
-    </form>
-
-    {{-- Tableau des types --}}
-    <x-app-table minWidth="900px" tableClass="[&>tbody>tr:hover]:bg-slate-50" stickyHeader="true">
-        <x-slot:head>
-            <tr>
-                <x-app-th>#</x-app-th>
-                <x-app-th>Nom</x-app-th>
-                <x-app-th>Date de création</x-app-th>
+    @can('gerer')<button class="btn-primary" @click="$dispatch('open-modal', 'create')"><x-heroicon-o-plus class="h-4 w-4"/> Ajouter une catégorie</button>@endcan</x-slot:actions>
+</x-bo.page-header>
+<div class="card">
+    <x-bo.filters><div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom de la catégorie"></div></x-bo.filters>
+    <table class="table">
+        <thead><tr><th>Catégorie</th><th>Utilisée dans</th><th>Créée le</th><th class="text-right">Actions</th></tr></thead>
+        <tbody>
+        @forelse($typeBillets as $tb)
+            <tr x-data>
+                <td class="font-semibold">{{ $tb->nom_type }}</td>
+                <td>{{ $tb->evenements_count }} événement(s)</td>
+                <td class="text-ink-muted">{{ $tb->created_at?->format('d/m/Y') }}</td>
+                <td class="text-right">
+                    @can('gerer')
+                    <div class="inline-flex gap-1">
+                        <button class="btn-icon" @click="$dispatch('open-modal', 'edit-{{ $tb->id }}')" title="Modifier"><x-heroicon-o-pencil-square class="h-4 w-4"/></button>
+                        @if(! $tb->evenements_count)
+                            <form method="POST" action="{{ route('type_billet.destroy', $tb) }}" data-confirm="Supprimer « {{ $tb->nom_type }} » ?">@csrf @method('DELETE')<button class="btn-icon hover:text-kimia-text" title="Supprimer"><x-heroicon-o-trash class="h-4 w-4"/></button></form>
+                        @endif
+                    </div>
+                    <x-bo.modal name="edit-{{ $tb->id }}" title="Renommer la catégorie">
+                        <form method="POST" action="{{ route('type_billet.update', $tb) }}" class="space-y-4 text-left">@csrf @method('PUT')
+                            <x-bo.field name="nom_type" label="Nom" :value="$tb->nom_type" required/>
+                            <div class="flex justify-end"><button class="btn-primary">Enregistrer</button></div>
+                        </form>
+                    </x-bo.modal>
+                    @endcan
+                </td>
             </tr>
-        </x-slot:head>
-
-        <x-slot:body>
-                @forelse($typeBillets as $typeBillet)
-                    <tr class="transition">
-                        <x-app-td>{{ ($typeBillets->firstItem() ?? 0) + $loop->index }}</x-app-td>
-                        <x-app-td class="font-medium">{{ $typeBillet->nom_type }}</x-app-td>
-                        <x-app-td :nowrap="true">{{ $typeBillet->created_at->format('d/m/Y') }}</x-app-td>
-                    </tr>
-                @empty
-                    <tr>
-                        <td colspan="3" class="py-6 text-center text-gray-500 italic">
-                            Aucun type de billet trouvé.
-                        </td>
-                    </tr>
-                @endforelse
-        </x-slot:body>
-    </x-app-table>
-
-    <div class="mt-5">
-        {{ $typeBillets->links() }}
-    </div>
+        @empty
+            <tr><td colspan="4"><x-bo.empty title="Aucune catégorie" icon="ticket"/></td></tr>
+        @endforelse
+        </tbody>
+    </table>
+    {{ $typeBillets->links() }}
 </div>
-
-{{-- ✅ MODAL : Enregistrer un nouveau type --}}
-<div id="modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50">
-    <div class="bg-white rounded-lg shadow-lg w-full max-w-md p-6 relative">
-        <h2 class="text-xl font-bold text-gray-800 mb-4">Ajouter un Type de Billet</h2>
-
-        <form action="{{ route('type_billet.store') }}" method="POST" class="space-y-4">
-            @csrf
-            <div>
-                <label class="block text-gray-700 font-medium mb-1">Nom du type</label>
-                <x-app-input type="text" name="nom_type" placeholder="Ex : VIP, Standard..." required wrapperClass="mb-0" />
-            </div>
-
-            <div class="flex justify-end space-x-3 mt-6">
-                <button type="button" onclick="closeModal()" 
-                        class="px-4 py-2 border border-gray-400 text-gray-700 rounded-lg hover:bg-gray-100 transition">
-                    Annuler
-                </button>
-                <button type="submit" 
-                        class="px-5 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition">
-                    Enregistrer
-                </button>
-            </div>
-        </form>
-
-        {{-- Bouton de fermeture (croix) --}}
-        <button onclick="closeModal()" 
-                class="absolute top-3 right-3 text-gray-400 hover:text-gray-600">
-            ✖
-        </button>
-    </div>
-</div>
-
-{{-- ✅ Script Modal --}}
-<script>
-    function openModal() {
-        document.getElementById('modal').classList.remove('hidden');
-        document.getElementById('modal').classList.add('flex');
-    }
-    function closeModal() {
-        document.getElementById('modal').classList.add('hidden');
-        document.getElementById('modal').classList.remove('flex');
-    }
-</script>
+<x-bo.modal name="create" title="Nouvelle catégorie">
+    <form method="POST" action="{{ route('type_billet.store') }}" class="space-y-4">@csrf
+        <x-bo.field name="nom_type" label="Nom" required placeholder="Ex. : VIP"/>
+        <div class="flex justify-end"><button class="btn-primary">Ajouter</button></div>
+    </form>
+</x-bo.modal>
 @endsection

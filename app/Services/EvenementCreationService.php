@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Enums\EvenementStatut;
+use App\Enums\TransactionStatut;
 use App\Models\Evenement;
 use App\Models\EvenementTypeBillet;
 use App\Models\Organisateur;
@@ -26,7 +28,10 @@ use Illuminate\Validation\ValidationException;
  * - Cas 2 : l'e-mail correspond déjà à un organisateur → le compte existant est réutilisé,
  *   aucune donnée n'est redemandée ni dupliquée.
  *
- * Dans les deux cas, un nouveau compte scanneur (identifiants uniques) est créé pour l'événement.
+ * - Cas 3 (« plus tard ») : aucun organisateur ; l'événement reste en brouillon et sera attribué
+ *   ultérieurement par un administrateur (voir attribuer()).
+ *
+ * Dans tous les cas, un nouveau compte scanneur (identifiants uniques) est créé pour l'événement.
  */
 class EvenementCreationService
 {
@@ -91,6 +96,9 @@ class EvenementCreationService
 
             [$organisateur, $organisateurExistant, $organisateurCode] = $this->resolveOrganisateur($validated);
 
+            // Sans organisateur attribué, la vente ne peut pas ouvrir : l'événement reste en brouillon.
+            $publier = $organisateur !== null && filter_var($validated['publier'] ?? true, FILTER_VALIDATE_BOOL);
+
             $scanneur = null;
             $scanneurCode = null;
             $scanneurEmail = null;
@@ -102,6 +110,7 @@ class EvenementCreationService
                 'nom' => $validated['nom_evenement'],
                 'url_evenement' => $this->generateUniqueEventSlug($validated['nom_evenement']),
                 'organisateur_id' => $organisateur?->id,
+                'organisateur_attribue_le' => $organisateur ? now() : null,
                 'scanneur_id' => $scanneur?->id,
                 'type_evenement_id' => $typeEvenementId,
                 'adresse' => $validated['adresse'],
@@ -110,7 +119,8 @@ class EvenementCreationService
                 'date_fin' => Carbon::parse($validated['date_fin'].' '.$validated['heure_fin']),
                 'heure_debut' => $validated['heure_debut'],
                 'heure_fin' => $validated['heure_fin'],
-                'statut' => 'encours',
+                'statut' => $publier ? EvenementStatut::OUVERT : EvenementStatut::BROUILLON,
+                'statut_change_at' => now(),
             ]);
 
             if ($imagePath) {
@@ -134,6 +144,56 @@ class EvenementCreationService
                 'scanneur_email' => $scanneurEmail,
             ];
         });
+    }
+
+    /**
+     * Attribue (ou change) l'organisateur d'un événement après sa création.
+     * Un événement qui a déjà encaissé des ventes ne change pas d'organisateur : le solde lui appartient.
+     *
+     * @return array{evenement: Evenement, organisateur: Organisateur, organisateur_existant: bool, organisateur_code: ?string, scanneur_code: ?string, scanneur_email: ?string}
+     */
+    public function attribuer(Evenement $evenement, array $data): array
+    {
+        if ($evenement->estAttribue() && $evenement->transactions()->whereIn('statut', TransactionStatut::paidValues())->exists()) {
+            throw ValidationException::withMessages([
+                'organisateur_id' => 'Des ventes sont déjà encaissées pour cet organisateur : l\'attribution ne peut plus changer.',
+            ]);
+        }
+
+        $tentative = function () use ($evenement, $data): array {
+            return DB::transaction(function () use ($evenement, $data) {
+                [$organisateur, $existant, $code] = $this->resolveOrganisateur($data);
+
+                if (! $organisateur) {
+                    throw ValidationException::withMessages(['organisateur_id' => 'Choisissez un organisateur.']);
+                }
+
+                $evenement->update(['organisateur_id' => $organisateur->id, 'organisateur_attribue_le' => now()]);
+
+                // Nouveau mot de passe pour le contrôleur dédié : ses accès partent au nouvel organisateur.
+                $scanneurUser = $evenement->scanneur?->user;
+                $scanneurCode = null;
+                if ($scanneurUser) {
+                    $scanneurCode = $this->generatePassword(10);
+                    $scanneurUser->update(['password' => Hash::make($scanneurCode)]);
+                }
+
+                return [
+                    'evenement' => $evenement->fresh(['organisateur.user', 'scanneur.user']),
+                    'organisateur' => $organisateur,
+                    'organisateur_existant' => $existant,
+                    'organisateur_code' => $code,
+                    'scanneur_code' => $scanneurCode,
+                    'scanneur_email' => $scanneurUser?->email,
+                ];
+            });
+        };
+
+        try {
+            return $tentative();
+        } catch (UniqueConstraintViolationException) {
+            return $tentative();
+        }
     }
 
     private function resolveTypeEvenementId(array $validated): ?int
@@ -165,6 +225,18 @@ class EvenementCreationService
      */
     private function resolveOrganisateur(array $validated): array
     {
+        $mode = $validated['organisateur_mode'] ?? (! empty($validated['organisateur_id']) ? 'existant' : 'nouveau');
+
+        if ($mode === 'plus_tard') {
+            return [null, false, null];
+        }
+
+        if ($mode === 'existant') {
+            $organisateur = Organisateur::with('user')->findOrFail($validated['organisateur_id']);
+
+            return [$organisateur, true, null];
+        }
+
         $email = self::normalizeEmail($validated['email_organisateur'] ?? null);
 
         if ($email === '') {
@@ -253,7 +325,7 @@ class EvenementCreationService
 
     private function generateUniqueScanneurEmail(string $nomEvenement): string
     {
-        $domain = (string) config('app.scanneur_email_domain', 'scanneur.kimiaticket.com');
+        $domain = (string) config('kimia.scanner_email_domain', config('app.scanneur_email_domain', 'scanneur.kimiaticket.com'));
         $slug = Str::limit(Str::slug($nomEvenement), 20, '');
         $prefix = 'scan-'.($slug !== '' ? rtrim($slug, '-').'-' : '');
 
@@ -295,6 +367,7 @@ class EvenementCreationService
                     'evenement_id' => $evenement->id,
                     'type_billet_id' => $typeId,
                     'nombre_billet' => $quantite,
+                    'quantite_initiale' => $quantite,
                     'prix_unitaire' => $prix,
                     'devise' => $devise,
                 ]);
@@ -317,7 +390,7 @@ class EvenementCreationService
         $slug = $baseSlug;
         $counter = 2;
 
-        while (Evenement::where('url_evenement', $slug)->exists()) {
+        while (Evenement::withTrashed()->where('url_evenement', $slug)->exists()) {
             $slug = $baseSlug.'-'.$counter;
             $counter++;
         }

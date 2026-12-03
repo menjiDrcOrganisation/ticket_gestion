@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests\DemandeEvenement;
 
-use App\Rules\FichierTeleverse;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreDemandeEvenementRequest extends FormRequest
@@ -20,7 +19,7 @@ class StoreDemandeEvenementRequest extends FormRequest
             'description' => 'required|string',
             'type_evenement' => 'required|string|max:255',
             'statut' => 'required|string|in:en_attente,valide,ferme',
-            'affiche' => ['nullable', new FichierTeleverse('affiche')],
+            'affiche' => ['nullable', new \App\Rules\FichierTeleverse('affiche')],
         ];
     }
 }

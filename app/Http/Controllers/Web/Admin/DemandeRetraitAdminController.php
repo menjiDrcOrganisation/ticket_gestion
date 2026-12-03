@@ -2,149 +2,66 @@
 
 namespace App\Http\Controllers\Web\Admin;
 
+use App\Enums\RetraitStatut;
 use App\Http\Controllers\Controller;
-use App\Models\Organisateur;
 use App\Models\Retrait;
+use App\Services\OrganisateurBalanceService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 
 class DemandeRetraitAdminController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index(Request $request)
+    public function index(Request $request, OrganisateurBalanceService $balances): View
     {
         $search = trim((string) $request->query('q', ''));
-        $status = trim((string) $request->query('statut', ''));
-        $dateFrom = $request->query('date_from');
-        $dateTo = $request->query('date_to');
+        $status = (string) $request->query('statut', '');
 
-        $statusMap = [
-            'en_attente' => ['en_attente', 'en attente', 'attente', 'pending'],
-            'approuve' => ['approuve', 'approuvé', 'approved'],
-            'refuse' => ['refuse', 'refusé', 'rejected'],
-        ];
+        $retraits = Retrait::query()->with(['organisateur.user', 'traitePar:id,name'])
+            ->when($search !== '', fn ($q) => $q->where(fn ($s) => $s->where('nom_detenteur', 'like', "%{$search}%")
+                ->orWhereHas('organisateur.user', fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))))
+            ->when(RetraitStatut::tryFrom($status), fn ($q) => $q->where('statut', $status))
+            ->when($request->filled('devise'), fn ($q) => $q->where('devise', $request->string('devise')))
+            ->latest()
+            ->paginate(15)
+            ->withQueryString();
 
-        $retraitsQuery = Retrait::query()->with('organisateur.user')
-            ->when($search !== '', function ($query) use ($search) {
-                $query->where(function ($subQuery) use ($search) {
-                    $subQuery->where('nom_detenteur', 'like', '%'.$search.'%')
-                        ->orWhere('montant', 'like', '%'.$search.'%')
-                        ->orWhereHas('organisateur.user', function ($userQuery) use ($search) {
-                            $userQuery->where('name', 'like', '%'.$search.'%')
-                                ->orWhere('email', 'like', '%'.$search.'%');
-                        });
-                });
-            })
-            ->when($status !== '', function ($query) use ($status, $statusMap) {
-                $query->whereIn('statut', $statusMap[$status] ?? [$status]);
-            })
-            ->when(! empty($dateFrom), function ($query) use ($dateFrom) {
-                $query->whereDate('date', '>=', $dateFrom);
-            })
-            ->when(! empty($dateTo), function ($query) use ($dateTo) {
-                $query->whereDate('date', '<=', $dateTo);
-            });
+        // Solde disponible de chaque organisateur concerné (pour décider en connaissance de cause)
+        $soldes = $retraits->getCollection()->pluck('organisateur')->filter()->unique('id')
+            ->mapWithKeys(fn ($o) => [$o->id => $balances->forOrganisateur($o)]);
 
-        // totale de retraits demandés
-        $totaldmd = Retrait::count();
-        // montant total des retraits demandés
-        $totalmontantdmd = Retrait::sum('montant');
-        // montage total des retraits demandés approuves
-        $totalmontantdmdapprouve = Retrait::whereIn('statut', $statusMap['approuve'])->sum('montant');
-        //
+        $stats = Retrait::groupBy('statut', 'devise')->selectRaw('statut, devise, COUNT(*) as n, SUM(montant) as total')->get();
 
-        // montant total des retraits demandés en attente
-        $totalmontantdmdenattente = Retrait::whereIn('statut', $statusMap['en_attente'])->sum('montant');
-        // montant total des retraits demandés refusés
-        $totalmontantdmdrefuse = Retrait::whereIn('statut', $statusMap['refuse'])->sum('montant');
-        $stats = [
-            'totaldmd' => Retrait::count(),
-
-            'totalmontantdmd' => Retrait::sum('montant'),
-
-            'totalmontantdmdapprouve' => Retrait::whereIn('statut', $statusMap['approuve'])
-                ->sum('montant'),
-
-            'totalmontantdmdenattente' => Retrait::whereIn('statut', $statusMap['en_attente'])
-                ->sum('montant'),
-
-            'totalmontantdmdrefuse' => Retrait::whereIn('statut', $statusMap['refuse'])
-                ->sum('montant'),
-        ];
-        $retraits = $retraitsQuery->latest()->paginate(10)->withQueryString();
-        $organisateurs = Organisateur::with('user')->get();
-
-        return view('dmd_retraits.index', compact('retraits', 'organisateurs', 'totaldmd',
-            'totalmontantdmd', 'totalmontantdmdapprouve',
-            'totalmontantdmdenattente', 'totalmontantdmdrefuse', 'stats',
-            'search', 'status', 'dateFrom', 'dateTo'));
+        return view('dmd_retraits.index', compact('retraits', 'soldes', 'stats', 'search', 'status'));
     }
 
-    public function updateStatut(Request $request, $id)
+    public function updateStatut(Request $request, Retrait $retrait, OrganisateurBalanceService $balances): RedirectResponse
     {
-        $retrait = Retrait::findOrFail($id);
+        $v = $request->validate([
+            'statut' => ['required', Rule::in([RetraitStatut::APPROUVE->value, RetraitStatut::REFUSE->value])],
+            'motif_refus' => 'required_if:statut,refuse|nullable|string|max:500',
+            'reference_paiement' => 'required_if:statut,approuve|nullable|string|max:120',
+        ], [
+            'motif_refus.required_if' => 'Indiquez le motif du refus (il est communiqué à l\'organisateur).',
+            'reference_paiement.required_if' => 'Indiquez la référence du virement / transfert effectué.',
+        ]);
 
-        $incomingStatus = trim((string) $request->input('statut'));
-        $normalizedStatus = match ($incomingStatus) {
-            'en attente', 'en_attente', 'attente', 'pending' => 'en_attente',
-            'approuvé', 'approuve', 'approved' => 'approuve',
-            'refusé', 'refuse', 'rejected' => 'refuse',
-            default => 'en_attente',
-        };
+        if ($retrait->statut !== RetraitStatut::EN_ATTENTE) {
+            return back()->with('error', 'Cette demande a déjà été traitée.');
+        }
 
-        $retrait->statut = $normalizedStatus;
-        $retrait->save();
+        DB::transaction(function () use ($retrait, $v, $request) {
+            $retrait->update([
+                'statut' => $v['statut'],
+                'motif_refus' => $v['motif_refus'] ?? null,
+                'reference_paiement' => $v['reference_paiement'] ?? null,
+                'traite_par' => $request->user()->id,
+                'traite_le' => now(),
+            ]);
+        });
 
-        return redirect()->back()
-            ->with('success', 'Statut du retrait mis à jour avec succès.');
-    }
-
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
-    {
-        //
-    }
-
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
-    {
-        //
-    }
-
-    /**
-     * Display the specified resource.
-     */
-    public function show($id)
-    {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit($id)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, $id)
-    {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy($id)
-    {
-        //
+        return back()->with('success', 'Demande de retrait '.RetraitStatut::from($v['statut'])->label().'.');
     }
 }

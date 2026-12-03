@@ -2,17 +2,22 @@
 
 namespace App\Models;
 
+use App\Enums\EvenementStatut;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Carbon;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Evenement extends Model
 {
-    /** @use HasFactory<\Database\Factories\EvenementFactory> */
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $fillable = [
         'organisateur_id',
+        'organisateur_attribue_le',
         'scanneur_id',
         'type_evenement_id',
         'nom',
@@ -22,143 +27,131 @@ class Evenement extends Model
         'adresse',
         'salle',
         'statut',
+        'statut_motif',
+        'statut_change_at',
         'heure_debut',
         'heure_fin',
         'mail_send_attempts',
         'mail_sent_at',
-        'mail_queued_at',
         'last_mail_error',
     ];
 
     protected function casts(): array
     {
         return [
+            'statut' => EvenementStatut::class,
+            'date_debut' => 'datetime',
+            'date_fin' => 'datetime',
+            'statut_change_at' => 'datetime',
+            'organisateur_attribue_le' => 'datetime',
             'mail_sent_at' => 'datetime',
-            'mail_queued_at' => 'datetime',
         ];
     }
 
-    public function organisateur()
+    public function organisateur(): BelongsTo
     {
         return $this->belongsTo(Organisateur::class);
     }
 
-    public function typeBillets()
+    /** Contrôleurs supplémentaires créés par l'organisateur pour l'aider à l'entrée. */
+    public function controleursSupplementaires(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
     {
-        return $this->belongsToMany(TypeBillet::class, 'evenement_type_billets')
-            ->withPivot('nombre_billet')
-            ->withPivot('prix_unitaire')
-            ->withPivot('devise')
-            ->withTimestamps();
+        return $this->belongsToMany(Scanneur::class)->withTimestamps();
     }
 
-    public function ressource()
-    {
-        return $this->hasMany(Ressource::class);
-    }
-
-    public function billets()
-    {
-        return $this->hasMany(Billet::class, 'evenement_id');
-    }
-
-    public function scanneur()
+    public function scanneur(): BelongsTo
     {
         return $this->belongsTo(Scanneur::class);
     }
 
-    public function typeEvenement()
+    public function typeEvenement(): BelongsTo
     {
         return $this->belongsTo(TypeEvenement::class, 'type_evenement_id');
     }
 
-    /**
-     * Taux de remplissage en pourcentage (arrondi à 0,1), borné entre 0 et 100.
-     */
-    public static function calculerTauxRemplissage(int $billetsVendus, int $capaciteTotale): float
+    public function typeBillets(): BelongsToMany
     {
-        if ($capaciteTotale <= 0 || $billetsVendus <= 0) {
-            return 0.0;
+        return $this->belongsToMany(TypeBillet::class, 'evenement_type_billets')
+            ->withPivot(['id', 'nombre_billet', 'quantite_initiale', 'prix_unitaire', 'devise'])
+            ->withTimestamps();
+    }
+
+    /** Catégories de billets (stock, prix, devise) — modèle pivot explicite. */
+    public function tarifs(): HasMany
+    {
+        return $this->hasMany(EvenementTypeBillet::class);
+    }
+
+    public function ressource(): HasMany
+    {
+        return $this->hasMany(Ressource::class);
+    }
+
+    public function billets(): HasMany
+    {
+        return $this->hasMany(Billet::class, 'evenement_id');
+    }
+
+    public function transactions(): HasMany
+    {
+        return $this->hasMany(Transaction::class, 'evenement_id');
+    }
+
+    public function scans(): HasMany
+    {
+        return $this->hasMany(Scan::class);
+    }
+
+    public function affiche(): ?string
+    {
+        $ressource = $this->relationLoaded('ressource')
+            ? $this->ressource->sortByDesc('id')->first()
+            : $this->ressource()->latest('id')->first();
+
+        return $ressource?->photo_affiche;
+    }
+
+    public function scopeVisiblePublic(Builder $query): Builder
+    {
+        return $query->whereIn('statut', array_map(
+            fn (EvenementStatut $s) => $s->value,
+            array_filter(EvenementStatut::cases(), fn ($s) => $s->isPublic())
+        ));
+    }
+
+    public function scopeOwnedBy(Builder $query, User $user): Builder
+    {
+        return match ($user->role) {
+            'organisateur' => $query->where('organisateur_id', $user->organisateur?->id ?? 0),
+            // Contrôleur principal de l'événement, ou contrôleur supplémentaire que l'organisateur lui a confié
+            'scanneur' => $query->where(fn ($q) => $q->where('scanneur_id', $user->scanneur?->id ?? 0)
+                ->orWhereHas('controleursSupplementaires', fn ($c) => $c->whereKey($user->scanneur?->id ?? 0))),
+            default => $query,
+        };
+    }
+
+    public function estAttribue(): bool
+    {
+        return $this->organisateur_id !== null;
+    }
+
+    public function canSell(): bool
+    {
+        if (! $this->estAttribue()) {
+            return false;
         }
 
-        return round(min(100, ($billetsVendus / $capaciteTotale) * 100), 1);
-    }
-
-    /**
-     * Nombre de billets vendus, hors billets annulés ou remboursés.
-     */
-    public function billetsVendus(): int
-    {
-        if ($this->relationLoaded('billets')) {
-            return (int) $this->billets
-                ->reject(fn (Billet $billet) => $billet->estAnnule())
-                ->sum('quantite');
+        if (! $this->statut?->canSell()) {
+            return false;
         }
 
-        return (int) $this->billets()->nonAnnules()->sum('quantite');
+        return ! $this->date_fin || $this->date_fin->isFuture();
     }
 
-    /**
-     * Capacité totale = stock restant + billets vendus.
-     */
-    public function capaciteTotale(): int
+    /** Un événement ayant enregistré au moins un paiement ne peut plus être supprimé. */
+    public function hasSales(): bool
     {
-        $stockRestant = $this->relationLoaded('typeBillets')
-            ? (int) $this->typeBillets->sum('pivot.nombre_billet')
-            : (int) EvenementTypeBillet::where('evenement_id', $this->id)
-                ->sum('nombre_billet');
-
-        return $stockRestant + $this->billetsVendus();
-    }
-
-    /**
-     * Indique si une capacité a été définie pour l'événement.
-     */
-    public function aUneCapacite(): bool
-    {
-        return $this->capaciteTotale() > 0;
-    }
-
-    public function tauxRemplissage(): float
-    {
-        return self::calculerTauxRemplissage(
-            $this->billetsVendus(),
-            $this->capaciteTotale()
-        );
-    }
-
-    /**
-     * Retourne les ventes non annulées par jour, avec leur cumul et leur taux.
-     *
-     * @return array<int, array{date: Carbon, vendus: int, cumul: int, taux: float}>
-     */
-    public function evolutionRemplissage(): array
-    {
-        $billetsParJour = $this->billets()
-            ->nonAnnules()
-            ->whereNotNull('date_achat')
-            ->get()
-            ->groupBy(
-                fn (Billet $billet) => Carbon::parse($billet->date_achat)->toDateString()
-            )
-            ->sortKeys();
-
-        $capacite = $this->capaciteTotale();
-        $cumul = 0;
-        $evolution = [];
-
-        foreach ($billetsParJour as $jour => $billets) {
-            $vendus = (int) $billets->sum('quantite');
-            $cumul += $vendus;
-
-            $evolution[] = [
-                'date' => Carbon::parse($jour),
-                'vendus' => $vendus,
-                'cumul' => $cumul,
-                'taux' => self::calculerTauxRemplissage($cumul, $capacite),
-            ];
-        }
-
-        return $evolution;
+        return $this->billets()->withTrashed()->exists()
+            || $this->transactions()->whereIn('statut', \App\Enums\TransactionStatut::paidValues())->exists();
     }
 }

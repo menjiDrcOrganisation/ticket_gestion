@@ -2,292 +2,116 @@
 
 namespace App\Http\Controllers\Web\Organisateur;
 
+use App\Enums\BilletStatut;
+use App\Enums\TransactionStatut;
 use App\Http\Controllers\Controller;
 use App\Models\Billet;
 use App\Models\Evenement;
-use App\Models\EvenementTypeBillet;
-use App\Services\AnnulationBilletService;
+use App\Models\Transaction;
 use App\Services\TicketPdfService;
+use App\Services\TicketPurchaseService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\View\View;
 
 class BilletController extends Controller
 {
-    public function index(Request $request)
+    /** Ventes de l'organisateur : filtres, recherche et pagination en SQL (plus de pagination en mémoire). */
+    public function index(Request $request): View
     {
+        $organisateur = $request->user()->organisateur;
+        abort_unless($organisateur, 403);
+
+        $evenements = Evenement::where('organisateur_id', $organisateur->id)->orderByDesc('date_debut')->get(['id', 'nom']);
+        $eventIds = $evenements->pluck('id')->all();
+        $selectedEventId = in_array((int) $request->query('event_id'), $eventIds, true) ? (int) $request->query('event_id') : 0;
+        $perPage = in_array((int) $request->query('per_page'), [10, 25, 50, 100], true) ? (int) $request->query('per_page') : 25;
+        $search = trim((string) $request->query('q', ''));
+
+        $query = Billet::query()
+            ->with(['evenement:id,nom', 'type_billet:id,nom_type', 'transaction'])
+            ->whereIn('evenement_id', $selectedEventId ? [$selectedEventId] : $eventIds)
+            ->when($search !== '', fn ($q) => $q->where(fn ($s) => $s->where('nom_auteur', 'like', "%{$search}%")
+                ->orWhere('code_billet', 'like', "%{$search}%")
+                ->orWhere('numero', 'like', "%{$search}%")
+                ->orWhere('email', 'like', "%{$search}%")))
+            ->when(BilletStatut::tryFrom((string) $request->query('statut')), fn ($q) => $q->where('statut', $request->query('statut')))
+            ->when($request->filled('type'), fn ($q) => $q->where('type_billet_id', (int) $request->query('type')));
+
+        $totaux = Transaction::whereIn('evenement_id', $selectedEventId ? [$selectedEventId] : $eventIds)
+            ->whereIn('statut', TransactionStatut::paidValues())
+            ->groupBy('devise')->selectRaw('devise, SUM(montant) as total, SUM(nombre_billet) as billets')->get()->keyBy('devise');
+
+        return view('organisateurs.ventes', [
+            'billets' => $query->latest('date_achat')->paginate($perPage)->withQueryString(),
+            'evenements' => $evenements,
+            'selectedEventId' => $selectedEventId,
+            'totaux' => $totaux,
+            'types' => \App\Models\TypeBillet::whereIn('id', \App\Models\EvenementTypeBillet::whereIn('evenement_id', $eventIds)->pluck('type_billet_id'))->orderBy('nom_type')->get(),
+            'search' => $search,
+            'perPage' => $perPage,
+        ]);
+    }
+
+    /** Annulation d'un billet (dev) : places remises en stock, trace dans le journal de la transaction. */
+    public function annuler(Request $request, Billet $billet, \App\Services\AnnulationBilletService $service): RedirectResponse
+    {
+        if ($billet->entreesConsommees() > 0) {
+            return back()->with('error', 'Ce billet a déjà été utilisé à l\'entrée : il ne peut plus être annulé.');
+        }
+        $this->authorize('cancel', $billet);
+
+        if (! $service->annuler($billet)) {
+            return back()->with('error', 'Ce billet est déjà annulé.');
+        }
+
+        $billet->transaction?->log('billet_annule', 'Billet '.$billet->code_billet.' annulé, '.$billet->quantite.' place(s) remise(s) en vente.',
+            ['motif' => $request->input('motif')], $request->user());
+
+        return back()->with('success', 'Billet annulé : les places sont de nouveau disponibles à la vente.');
+    }
+
+    public function regenerer(Billet $billet, TicketPdfService $pdf): RedirectResponse
+    {
+        $this->authorize('regenerate', $billet);
+
         try {
-            $totalRestant = 0;
-            $totalAchat = 0;
-            $detailleParBillet = [];
-            $totalCDF = 0;
-            $totalUSD = 0;
+            $pdf->regenerate($billet);
+            $billet->transaction?->log('ticket_generated', 'Billet PDF régénéré manuellement', [], request()->user());
 
-            $search = trim((string) $request->query('q', ''));
-            $status = trim((string) $request->query('statut', ''));
-            $devise = trim((string) $request->query('devise', ''));
-            $type = trim((string) $request->query('type', ''));
-            $selectedEventId = (int) $request->query('event_id', 0);
-            $perPage = (int) $request->query('per_page', 10);
+            return back()->with('success', 'Billet régénéré.');
+        } catch (\Throwable $e) {
+            report($e);
 
-            if (! in_array($perPage, [10, 25, 50, 100], true)) {
-                $perPage = 10;
-            }
-
-            $user = Auth::user();
-            $evenementsOrganisateur = Evenement::where(
-                'organisateur_id',
-                $user->organisateur->id
-            )
-                ->orderBy('date_debut', 'desc')
-                ->get(['id', 'nom', 'date_debut']);
-
-            $allowedEventIds = $evenementsOrganisateur->pluck('id')->all();
-
-            if (empty($allowedEventIds)) {
-                $emptyPaginator = new LengthAwarePaginator([], 0, $perPage, 1, [
-                    'path' => $request->url(),
-                    'query' => $request->query(),
-                ]);
-
-                return view('organisateurs.achat', [
-                    'detailleParBillet' => $emptyPaginator,
-                    'totalCDF' => 0,
-                    'totalUSD' => 0,
-                    'totalAchat' => 0,
-                    'totalRestant' => 0,
-                    'search' => $search,
-                    'status' => $status,
-                    'devise' => $devise,
-                    'type' => $type,
-                    'selectedEventId' => 0,
-                    'perPage' => $perPage,
-                    'statusOptions' => [],
-                    'deviseOptions' => [],
-                    'typeOptions' => [],
-                    'evenementsOrganisateur' => collect(),
-                ]);
-            }
-
-            if (
-                $selectedEventId > 0
-                && ! in_array($selectedEventId, $allowedEventIds, true)
-            ) {
-                $selectedEventId = 0;
-            }
-
-            $billets = Billet::with('evenement', 'type_billet')
-                ->whereIn('evenement_id', $allowedEventIds)
-                ->when($selectedEventId > 0, function ($query) use ($selectedEventId) {
-                    $query->where('evenement_id', $selectedEventId);
-                })
-                ->orderBy('id', 'desc')
-                ->get();
-
-            foreach ($billets as $billet) {
-                $eventType = $billet->evenementTypeBillet();
-
-                if (! $eventType) {
-                    continue;
-                }
-
-                if (! isset($detailleParBillet[$billet->id])) {
-                    $detailleParBillet[$billet->id] = [
-                        'id' => $billet->id,
-                        'auteur' => $billet->nom_auteur,
-                        'numero_auteur' => $billet->nom_auteur,
-                        'devise' => $eventType->devise,
-                        'type' => $billet->type_billet->nom_type,
-                        'quantite' => $billet->quantite,
-                        'quantite_fictif' => $billet->quantite_fictif,
-                        'prix_unitaire' => $eventType->prix_unitaire,
-                        'total' => $eventType->prix_unitaire * $billet->quantite,
-                        'date' => $billet->date_achat,
-                        'code' => $billet->code_billet,
-                        'statut' => $billet->statut,
-                        'billetImage' => $billet->billetImage,
-                    ];
-                }
-
-                $totalAchat += $billet->quantite;
-
-                if ($eventType->devise === 'CDF') {
-                    $totalCDF += $eventType->prix_unitaire * $billet->quantite;
-                }
-
-                if ($eventType->devise === 'USD') {
-                    $totalUSD += $eventType->prix_unitaire * $billet->quantite;
-                }
-            }
-
-            $detailleCollection = collect($detailleParBillet)->values();
-
-            $statusOptions = $detailleCollection
-                ->pluck('statut')
-                ->filter()
-                ->unique()
-                ->sort()
-                ->values();
-
-            $deviseOptions = $detailleCollection
-                ->pluck('devise')
-                ->filter()
-                ->unique()
-                ->sort()
-                ->values();
-
-            $typeOptions = $detailleCollection
-                ->pluck('type')
-                ->filter()
-                ->unique()
-                ->sort()
-                ->values();
-
-            $filtered = $detailleCollection->filter(
-                function (array $item) use ($search, $status, $devise, $type): bool {
-                    if ($search !== '') {
-                        $haystack = mb_strtolower(
-                            implode(' ', [
-                                (string) ($item['auteur'] ?? ''),
-                                (string) ($item['type'] ?? ''),
-                                (string) ($item['code'] ?? ''),
-                            ])
-                        );
-
-                        if (! str_contains($haystack, mb_strtolower($search))) {
-                            return false;
-                        }
-                    }
-
-                    if (
-                        $status !== ''
-                        && mb_strtolower((string) ($item['statut'] ?? ''))
-                            !== mb_strtolower($status)
-                    ) {
-                        return false;
-                    }
-
-                    if ($devise !== '' && (string) ($item['devise'] ?? '') !== $devise) {
-                        return false;
-                    }
-
-                    if ($type !== '' && (string) ($item['type'] ?? '') !== $type) {
-                        return false;
-                    }
-
-                    return true;
-                }
-            )->values();
-
-            $currentPage = LengthAwarePaginator::resolveCurrentPage();
-            $currentPageItems = $filtered->forPage($currentPage, $perPage)->values();
-
-            $detailleParBillet = new LengthAwarePaginator(
-                $currentPageItems,
-                $filtered->count(),
-                $perPage,
-                $currentPage,
-                [
-                    'path' => $request->url(),
-                    'query' => $request->query(),
-                ]
-            );
-
-            return view('organisateurs.achat', compact(
-                'detailleParBillet',
-                'totalCDF',
-                'totalUSD',
-                'totalAchat',
-                'totalRestant',
-                'search',
-                'status',
-                'devise',
-                'type',
-                'selectedEventId',
-                'perPage',
-                'statusOptions',
-                'deviseOptions',
-                'typeOptions',
-                'evenementsOrganisateur'
-            ));
-        } catch (\Throwable $th) {
-            Log::error('Erreur chargement billets organisateur', [
-                'error_message' => $th->getMessage(),
-                'exception' => $th,
-            ]);
-
-            return redirect()->back()->with(
-                'error',
-                'Impossible de charger les billets pour le moment.'
-            );
+            return back()->with('error', 'La génération du billet a échoué.');
         }
     }
 
-    public function destroy($id, AnnulationBilletService $annulationBilletService)
+    public function renvoyer(Request $request, Billet $billet, TicketPurchaseService $purchase): RedirectResponse
     {
-        $billet = Billet::find($id);
+        $this->authorize('resend', $billet);
+        $v = $request->validate(['email' => 'nullable|email:rfc|max:190']);
 
-        if (! $billet) {
-            return redirect()->back()->with('error', 'Billet introuvable.');
+        $tx = $billet->transaction;
+        if (! $tx || ! $tx->isPaid()) {
+            return back()->with('error', 'Aucun paiement confirmé pour ce billet.');
         }
 
-        // Seul l'organisateur de cet événement peut supprimer son billet.
-        $user = Auth::user();
-        $organisateurId = $user?->organisateur?->id;
-
-        $estProprietaire = $user?->role === 'organisateur'
-            && $organisateurId !== null
-            && Evenement::whereKey($billet->evenement_id)
-                ->where('organisateur_id', $organisateurId)
-                ->exists();
-
-        abort_unless($estProprietaire, 403);
-
-        // Rendre les places au stock avant de supprimer le billet.
-        DB::transaction(function () use ($billet, $annulationBilletService) {
-            $annulationBilletService->restituerStock($billet);
-            $billet->delete();
-        });
-
-        return redirect()->back()->with('success', 'Billet supprimé avec succès.');
+        return $purchase->envoyerBillet($tx, $v['email'] ?? null)
+            ? back()->with('success', 'Billet renvoyé à '.$tx->fresh()->email_client.'.')
+            : back()->with('error', 'Aucune adresse email : saisissez-en une.');
     }
 
-    public function regenererDepuisDB($id, TicketPdfService $ticketPdfService)
+    public function pdf(Billet $billet, TicketPdfService $pdf)
     {
-        try {
-            $billet = Billet::with(['evenement.ressource', 'type_billet'])
-                ->findOrFail($id);
+        $this->authorize('view', $billet);
 
-            $typeBillet = EvenementTypeBillet::where(
-                'type_billet_id',
-                $billet->type_billet_id
-            )
-                ->where('evenement_id', $billet->evenement_id)
-                ->first();
-
-            if (! $typeBillet) {
-                return back()->with(
-                    'error',
-                    'Type de billet introuvable pour cet evenement.'
-                );
-            }
-
-            $prix = (float) $typeBillet->prix_unitaire;
-            $total = $prix * (int) $billet->quantite;
-
-            $ticketPdfService->generate(
-                $billet,
-                $prix,
-                (string) $typeBillet->devise,
-                $total,
-                (string) $billet->code_billet
-            );
-
-            return back()->with('success', 'Billet régénéré avec succès.');
-        } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+        if (! $billet->billetImage || ! Storage::disk('public')->exists($billet->billetImage)) {
+            $pdf->regenerate($billet);
+            $billet->refresh();
         }
+
+        return Storage::disk('public')->response($billet->billetImage, $billet->pdfFilename(), ['Content-Type' => 'application/pdf']);
     }
 }

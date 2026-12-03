@@ -45,6 +45,15 @@ jobs:
       - name: Installer les dépendances
         run: composer install --no-interaction --prefer-dist --no-progress
 
+      # Les vues chargent les assets via @vite : le manifest doit exister pour les tests de rendu.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Construire les assets front
+        run: npm ci && npm run build
+
       - name: Préparer l'environnement
         run: |
           cp .env.example .env

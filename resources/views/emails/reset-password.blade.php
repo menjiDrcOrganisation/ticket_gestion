@@ -1,24 +1,14 @@
-@extends('emails.layouts.base')
-
-@section('title', 'Réinitialisation de votre mot de passe')
-@section('heading', 'Réinitialisation de votre mot de passe')
-@section('greeting', 'Bonjour,')
-
-@section('content')
-    <p>Nous avons reçu une demande de réinitialisation du mot de passe de votre compte. Utilisez le lien ci-dessous pour en choisir un nouveau :</p>
-    <p style="margin:24px 0;">
-        <a href="{{ $resetUrl }}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:#0f62fe;color:#ffffff;text-decoration:none;font-weight:bold;">
-            Réinitialiser mon mot de passe
-        </a>
-    </p>
-    <p>Ce lien expirera dans <strong>{{ $expires }}</strong>. Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail ; votre mot de passe restera inchangé.</p>
-    <p>Si le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :</p>
-    <p style="word-break:break-all;"><a href="{{ $resetUrl }}">{{ $resetUrl }}</a></p>
-    @if($supportEmail || $supportPhone)
-        <p>
-            Besoin d’aide ?
-            @if($supportEmail)<a href="mailto:{{ $supportEmail }}">{{ $supportEmail }}</a>@endif
-            @if($supportPhone) — {{ $supportPhone }}@endif
-        </p>
-    @endif
-@endsection
+@component('emails.layout', ['title' => 'Réinitialisation du mot de passe', 'message' => $message])
+<h1 style="margin:0 0 6px; font-family: Poppins, Arial, sans-serif; font-size:22px; line-height:30px; font-weight:700;">Réinitialiser votre mot de passe</h1>
+<p style="margin:0 0 22px; font-size:15px; line-height:23px; color:#5C5C5C;">
+    Une demande de réinitialisation a été faite pour le compte <strong style="color:#0A0A0B;">{{ $email }}</strong>.
+    Le lien est valable {{ $expires }}.
+</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+    <a href="{{ $resetUrl }}" style="display:inline-block; background:#D10000; color:#FFFFFF; text-decoration:none; font-weight:600; font-size:15px; padding:14px 28px; border-radius:14px;">Choisir un nouveau mot de passe</a>
+</td></tr></table>
+<p style="margin:22px 0 0; font-size:13px; line-height:20px; color:#5C5C5C;">
+    Vous n'êtes pas à l'origine de cette demande ? Ignorez cet email : votre mot de passe reste inchangé.<br>
+    Besoin d'aide : {{ $supportEmail }} · {{ $supportPhone }}
+</p>
+@endcomponent

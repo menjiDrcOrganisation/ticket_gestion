@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Mail\EnvoiMotDePasseOublieMail;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
@@ -21,45 +22,31 @@ class PasswordResetLinkController extends Controller
     }
 
     /**
-     * Handle an incoming password reset link request.
-     *
-     * @throws \Illuminate\Validation\ValidationException
+     * Envoie le lien de réinitialisation. La réponse est identique que l'adresse existe ou non
+     * (pas d'énumération des comptes).
      */
     public function store(Request $request): RedirectResponse
     {
-        $request->validate([
-            'email' => ['required', 'email'],
-        ]);
+        $request->validate(['email' => ['required', 'email']]);
 
-        // Vérifier que l'utilisateur existe
-        $user = \App\Models\User::where('email', $request->email)->first();
+        $user = User::where('email', $request->string('email'))->where('actif', true)->first();
 
-        if (! $user) {
-            return back()->with(
-                'status',
-                'Si un compte correspond à cette adresse, un lien de réinitialisation lui sera envoyé.'
-            );
+        if ($user) {
+            $token = Password::createToken($user);
+            $resetUrl = url(route('password.reset', ['token' => $token, 'email' => $user->email], false));
+
+            try {
+                Mail::to($user->email)->send(new EnvoiMotDePasseOublieMail($user->email, $token, $resetUrl, [
+                    'appName' => 'Kimia Ticket',
+                    'expires' => config('auth.passwords.users.expire', 60).' minutes',
+                    'supportEmail' => config('kimia.support.email'),
+                    'supportPhone' => config('kimia.support.phone'),
+                ]));
+            } catch (\Throwable $e) {
+                report($e);
+            }
         }
 
-        // 1️⃣ Laravel génère un token sécurisé et l’enregistre dans la base
-        $token = Password::broker('users')->createToken($user);
-
-        $resetUrl = url('/reset-password/'.$token.'?email='.urlencode($user->email));
-
-        // 3️⃣ Envoyer TON e-mail personnalisé
-        Mail::to($user->email)->send(new EnvoiMotDePasseOublieMail(
-            $user->email,
-            $token,
-            $resetUrl,
-            [
-                'appName' => 'Kimiaticket',
-                'expires' => '60 minutes',
-                'supportEmail' => 'support@kimiaticket.com',
-                'supportPhone' => '+243 847 473 745',
-                'logo' => env('APP_URL').'/assets/img/logo.png',
-            ]
-        ));
-
-        return back()->with('status', 'Un lien de réinitialisation vous a été envoyé par e-mail.');
+        return back()->with('status', 'Si un compte correspond à cette adresse, un lien de réinitialisation vient d\'être envoyé.');
     }
 }

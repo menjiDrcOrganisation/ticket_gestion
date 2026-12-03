@@ -1,148 +1,74 @@
-
-@extends('layouts.main')
+@extends('layouts.backoffice')
+@section('title', 'Comptes')
+@section('breadcrumb', 'Administration · Comptes')
+@php($roles = ['super_admin' => 'Super administrateur', 'admin' => 'Administrateur', 'organisateur' => 'Organisateur', 'scanneur' => 'Contrôleur'])
+@php($gerables = array_intersect_key($roles, array_flip(auth()->user()->rolesGerables())))
 @section('content')
-
-<div class="bg-white w-full px-6 py-6 mx-auto">
-    <div class="flex flex-wrap -mx-3">
-        <div class="flex-none w-full max-w-full px-3">
-            <div class="relative flex flex-col mb-6 bg-white shadow-xl rounded-2xl">
-
-                <!-- Header -->
-                <div class="p-6 border-b rounded-t-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <h6 class="text-xl font-semibold flex items-center gap-2">
-                        Gestion des Utilisateurs
-                    </h6>
-
-                    <div class="flex flex-wrap items-center gap-3">
-                        <!-- Input recherche -->
-                        <div class="relative">
-                            <x-app-input type="text" id="searchInput" placeholder="Rechercher..." wrapperClass=""
-                                inputClass="w-96 pl-9 pr-3" />
-                            <span class="absolute left-2.5 top-2.5">
-                                <img src="https://cdn-icons-png.flaticon.com/512/149/149852.png" class="w-4 h-4 opacity-70" alt="search">
-                            </span>
-                        </div>
-
-                        <!-- Bouton Ajouter -->
-                        <button onclick="openModal('storeModal')" class="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 shadow">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-                            </svg>
-                            Ajouter
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Table -->
-                <div class="flex-auto px-0 pt-4 pb-2">
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full border-collapse text-gray-800">
-                            <thead>
-                                <tr class="bg-gray-200">
-                                    <th class="px-6 py-3 text-left text-xs font-bold uppercase">N°</th>
-                                    <th class="px-6 py-3 text-left text-xs font-bold uppercase">Nom</th>
-                                    <th class="px-6 py-3 text-left text-xs font-bold uppercase">Email</th>
-                                    <th class="px-6 py-3 text-left text-xs font-bold uppercase">Rôle</th>
-                                    <th class="px-6 py-3 text-center text-xs font-bold uppercase">Créé le</th>
-                                    
-                                </tr>
-                            </thead>
-                            <tbody id="tableBody">
-                                @forelse($users as $index => $user)
-                                    <tr class="border-b hover:bg-gray-50">
-                                        <td class="px-6 py-4">{{ $loop->iteration }}</td>
-                                        <td class="px-6 py-4">{{ $user->name }}</td>
-                                        <td class="px-6 py-4">{{ $user->email }}</td>
-                                        <td class="px-6 py-4">{{ $user->role ?? '—' }}</td>
-                                        <td class="px-6 py-4 text-center">{{ $user->created_at->format('d/m/Y') }}</td>
-                                       
-                                    </tr>
-
-                                    <!-- Update Modal -->
-                                    <div id="updateModal{{ $user->id }}" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-                                        <div class="bg-white rounded-lg shadow-lg w-96 p-6">
-                                            <h3 class="text-lg font-semibold mb-4">Modifier l'utilisateur</h3>
-                                            <form action="{{ route('users.update', $user->id) }}" method="POST">
-                                                @csrf
-                                                @method('PUT')
-                                                <x-app-input type="text" name="name" :value="$user->name" placeholder="Nom" />
-                                                <x-app-input type="email" name="email" :value="$user->email" placeholder="Email" />
-                                                <x-app-input type="text" name="role" :value="$user->role" placeholder="Rôle (ex: admin)" />
-                                                <x-app-input type="password" name="password" placeholder="Mot de passe (laisser vide pour ne pas changer)" wrapperClass="mb-4" />
-                                                <div class="flex justify-end gap-2">
-                                                    <button type="button" onclick="closeModal('updateModal{{ $user->id }}')" class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400">Annuler</button>
-                                                    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Enregistrer</button>
-                                                </div>
-                                            </form>
-                                        </div>
-                                    </div>
-
-                                    <!-- Delete Modal -->
-                                    <div id="deleteModal{{ $user->id }}" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-                                        <div class="bg-white rounded-lg shadow-lg w-96 p-6">
-                                            <h3 class="text-lg font-semibold mb-4">Confirmer la suppression</h3>
-                                            <p class="mb-4">Voulez-vous vraiment supprimer <strong>{{ $user->name }}</strong> ?</p>
-                                            <div class="flex justify-end gap-2">
-                                                <button type="button" onclick="closeModal('deleteModal{{ $user->id }}')" class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400">Annuler</button>
-                                                <form action="{{ route('users.destroy', $user->id) }}" method="POST" class="inline">
-                                                    @csrf
-                                                    @method('DELETE')
-                                                    <button type="submit" class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700">Supprimer</button>
-                                                </form>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                @empty
-                                    <tr>
-                                        <td colspan="6" class="text-center py-4 text-gray-500">Aucun utilisateur trouvé.</td>
-                                    </tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
-            </div>
-        </div>
-    </div>
+<x-bo.page-header title="Comptes" :subtitle="auth()->user()->isSuperAdmin() ? 'Vous gérez les comptes administrateurs. Les admins gèrent organisateurs et contrôleurs.' : 'Vous gérez les organisateurs et les contrôleurs. Un compte lié à de l\'activité est désactivé, jamais supprimé.'">
+    @if($gerables)
+        <x-slot:actions><button class="btn-primary" @click="$dispatch('open-modal', 'create')"><x-heroicon-o-plus class="h-4 w-4"/> Créer un compte</button></x-slot:actions>
+    @endif
+</x-bo.page-header>
+<div class="mb-5 flex flex-wrap gap-2">
+    <a href="{{ route('user.index') }}" @class(['btn-sm rounded-full', 'btn-dark' => ! request('role'), 'btn-outline' => request('role')])>Tous · {{ $compteurs->sum() }}</a>
+    @foreach($roles as $k => $l)<a href="{{ route('user.index', ['role' => $k]) }}" @class(['btn-sm rounded-full', 'btn-dark' => request('role') === $k, 'btn-outline' => request('role') !== $k])>{{ $l }} · {{ $compteurs[$k] ?? 0 }}</a>@endforeach
 </div>
-
-<!-- Store Modal -->
-<div id="storeModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-    <div class="bg-white rounded-lg shadow-lg w-96 p-6">
-        <h3 class="text-lg font-semibold mb-4">Ajouter un utilisateur</h3>
-        <form action="{{ route('users.store') }}" method="POST">
-            @csrf
-            <x-app-input type="text" name="name" placeholder="Nom" required />
-            <x-app-input type="email" name="email" placeholder="Email" required />
-            <x-app-input type="text" name="role" placeholder="Rôle (ex: admin)" />
-            <x-app-input type="password" name="password" placeholder="Mot de passe" required wrapperClass="mb-4" />
-            <div class="flex justify-end gap-2">
-                <button type="button" onclick="closeModal('storeModal')" class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400">Annuler</button>
-                <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Ajouter</button>
-            </div>
-        </form>
+<div class="card">
+    <x-bo.filters>@if(request('role'))<input type="hidden" name="role" value="{{ request('role') }}">@endif
+        <div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom ou email"></div></x-bo.filters>
+    <div class="overflow-x-auto">
+        <table class="table">
+            <thead><tr><th>Compte</th><th>Rôle</th><th>État</th><th>Créé le</th><th class="text-right">Actions</th></tr></thead>
+            <tbody>
+            @forelse($users as $u)
+                @php($editable = auth()->user()->peutGererCompte($u))
+                <tr x-data>
+                    <td><div class="font-medium">{{ $u->name }}</div><div class="text-xs text-ink-muted">{{ $u->email }}</div></td>
+                    <td><span class="{{ $u->canSupervise() ? 'badge-dark' : 'badge-neutral' }}">{{ $u->roleLabel() }}</span></td>
+                    <td>@if($u->actif)<span class="badge-success">Actif</span>@else<span class="badge-muted">Désactivé</span>@endif</td>
+                    <td class="text-ink-muted">{{ $u->created_at?->format('d/m/Y') }}</td>
+                    <td class="text-right">
+                        @if($editable)
+                            <div class="inline-flex gap-1">
+                                <button class="btn-icon" @click="$dispatch('open-modal', 'edit-{{ $u->id }}')"><x-heroicon-o-pencil-square class="h-4 w-4"/></button>
+                                @unless($u->is(auth()->user()) || $u->isSuperAdmin())
+                                    <form method="POST" action="{{ route('users.destroy', $u) }}" data-confirm="Supprimer ou désactiver ce compte ?">@csrf @method('DELETE')<button class="btn-icon hover:text-kimia-text"><x-heroicon-o-trash class="h-4 w-4"/></button></form>
+                                @endunless
+                            </div>
+                            <x-bo.modal name="edit-{{ $u->id }}" title="Modifier le compte">
+                                <form method="POST" action="{{ route('users.update', $u) }}" class="space-y-4 text-left">@csrf @method('PUT')
+                                    <x-bo.field name="name" label="Nom" :value="$u->name" required/>
+                                    <x-bo.field name="email" type="email" label="Email" :value="$u->email" required/>
+                                    @unless($u->is(auth()->user()))
+                                        <x-bo.select name="role" label="Rôle" :options="$gerables" :value="$u->role" required/>
+                                    @endunless
+                                    <x-bo.field name="password" type="password" label="Nouveau mot de passe" help="Laisser vide pour ne pas changer." autocomplete="new-password"/>
+                                    @unless($u->is(auth()->user()))
+                                        <input type="hidden" name="actif" value="0">
+                                        <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="actif" value="1" @checked($u->actif) class="rounded border-line text-kimia-action"> Compte actif</label>
+                                    @endunless
+                                    <div class="flex justify-end"><button class="btn-primary">Enregistrer</button></div>
+                                </form>
+                            </x-bo.modal>
+                        @endif
+                    </td>
+                </tr>
+            @empty
+                <tr><td colspan="5"><x-bo.empty title="Aucun compte" icon="users"/></td></tr>
+            @endforelse
+            </tbody>
+        </table>
     </div>
+    {{ $users->links() }}
 </div>
-
-<script>
-    function openModal(id) {
-        document.getElementById(id).classList.remove('hidden');
-    }
-    function closeModal(id) {
-        document.getElementById(id).classList.add('hidden');
-    }
-
-    // Simple client-side search (filtre par nom ou email)
-    document.getElementById('searchInput').addEventListener('input', function () {
-        const q = this.value.toLowerCase();
-        document.querySelectorAll('#tableBody tr').forEach(function (tr) {
-            const name = tr.querySelector('td:nth-child(2)')?.textContent?.toLowerCase() || '';
-            const email = tr.querySelector('td:nth-child(3)')?.textContent?.toLowerCase() || '';
-            tr.style.display = (name.includes(q) || email.includes(q)) ? '' : 'none';
-        });
-    });
-</script>
+<x-bo.modal name="create" title="Créer un compte">
+    <form method="POST" action="{{ route('users.store') }}" class="space-y-4">@csrf
+        <x-bo.field name="name" label="Nom" required/>
+        <x-bo.field name="email" type="email" label="Email" required/>
+        <x-bo.select name="role" label="Rôle" :options="$gerables" required/>
+        <x-bo.field name="telephone" label="Téléphone"/>
+        <x-bo.field name="password" type="password" label="Mot de passe provisoire" help="8 caractères minimum, lettres et chiffres." required autocomplete="new-password"/>
+        <div class="flex justify-end"><button class="btn-primary">Créer</button></div>
+    </form>
+</x-bo.modal>
 @endsection
-

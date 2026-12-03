@@ -5,113 +5,65 @@ namespace App\Http\Controllers\Web\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\TypeBillet\StoreTypeBilletRequest;
 use App\Http\Requests\TypeBillet\UpdateTypeBilletRequest;
+use App\Models\EvenementTypeBillet;
 use App\Models\TypeBillet;
+use App\Services\TicketPdfService;
 use Illuminate\Http\Request;
 
 class TypeBilletController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
     public function index(Request $request)
     {
         $search = trim((string) $request->query('q', ''));
 
         $typeBillets = TypeBillet::query()
-            ->when($search !== '', function ($query) use ($search) {
-                $query->where('nom_type', 'like', '%'.$search.'%');
-            })
-            ->latest()
-            ->paginate(10)
+            ->withCount('evenement_type_billet as evenements_count')
+            ->when($search !== '', fn ($q) => $q->where('nom_type', 'like', "%{$search}%"))
+            ->orderBy('nom_type')
+            ->paginate(15)
             ->withQueryString();
 
         return view('type_billets.index', compact('typeBillets', 'search'));
-
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
+    /** Billet modèle (aperçu ou téléchargement) : rendu immédiat avec des données fictives, sans achat. */
+    public function modele(Request $request, string $variante, TicketPdfService $pdf)
     {
-        //
+        $nom = "modele_billet_{$variante}.pdf";
+
+        return response($pdf->sample($variante), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => ($request->boolean('telecharger') ? 'attachment' : 'inline').'; filename="'.$nom.'"',
+            'Cache-Control' => 'no-store',
+        ]);
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
     public function store(StoreTypeBilletRequest $request)
     {
-        try {
-            $validatedData = $request->validated();
+        $typeBillet = TypeBillet::create($request->validated());
 
-            $typeBillet = TypeBillet::create($validatedData);
-
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'message' => 'Type de billet cree avec succes.',
-                    'data' => [
-                        'id' => $typeBillet->id,
-                        'nom_type' => $typeBillet->nom_type,
-                    ],
-                ], 201);
-            }
-
-            return redirect()->back()->with('success', 'Type de billet créé avec succès.');
-        } catch (\Throwable $th) {
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'message' => 'Erreur lors de la creation du type de billet.',
-                ], 500);
-            }
-
-            return redirect()->back()->with('error', 'Erreur lors de la création du type de billet : '.$th->getMessage());
-
+        if ($request->expectsJson()) {
+            return response()->json(['message' => 'Catégorie créée.', 'data' => $typeBillet->only(['id', 'nom_type'])], 201);
         }
+
+        return back()->with('success', 'Catégorie de billet créée.');
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(TypeBillet $typeBillet) {}
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(TypeBillet $typeBillet)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
     public function update(UpdateTypeBilletRequest $request, TypeBillet $typeBillet)
     {
-        try {
-            $validatedData = $request->validated();
+        $typeBillet->update($request->validated());
 
-            $typeBillet->update($validatedData);
-
-            return redirect()->back()->with('success', 'Type de billet mis à jour avec succès.');
-        } catch (\Throwable $th) {
-            return redirect()->back()->with('error', 'Erreur lors de la mise à jour du type de billet : '.$th->getMessage());
-
-        }
+        return back()->with('success', 'Catégorie de billet mise à jour.');
     }
 
-    /**
-     * Remove the specified resource from storage.
-     */
     public function destroy(TypeBillet $typeBillet)
     {
-        try {
-            $typeBillet->delete();
-
-            return redirect()->back()->with('success', 'Type de billet supprimé avec succès.');
-        } catch (\Throwable $th) {
-            return redirect()->back()->with('error', 'Erreur lors de la suppression du type de billet : '.$th->getMessage());
-
+        if (EvenementTypeBillet::where('type_billet_id', $typeBillet->id)->exists() || $typeBillet->evenements()->exists()) {
+            return back()->with('error', 'Cette catégorie est utilisée par des événements : suppression impossible.');
         }
+
+        $typeBillet->delete();
+
+        return back()->with('success', 'Catégorie supprimée.');
     }
 }

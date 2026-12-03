@@ -2,8 +2,12 @@
 
 namespace App\Models;
 
+use App\Enums\Devise;
+use App\Enums\TransactionStatut;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Transaction extends Model
 {
@@ -15,11 +19,12 @@ class Transaction extends Model
         'montant_unitaire',
         'nombre_billet',
         'numero_telephone',
-        'email_client',
         'nom_complet_client',
+        'email_client',
         'statut',
         'type',
         'methode_paiement',
+        'gateway',
         'devise',
         'description',
         'billet_id',
@@ -32,11 +37,23 @@ class Transaction extends Model
         'paid_at',
         'failed_at',
         'expires_at',
+        'stock_reserved_at',
+        'stock_released_at',
+        'ticket_email_sent_at',
+        'ticket_email_attempts',
+        'ticket_email_error',
+        'refunded_at',
+        'refunded_by',
+        'refund_reference',
+        'refund_reason',
     ];
+
+    protected $hidden = ['callback_payload'];
 
     protected function casts(): array
     {
         return [
+            'statut' => TransactionStatut::class,
             'montant' => 'decimal:2',
             'montant_unitaire' => 'decimal:2',
             'callback_payload' => 'array',
@@ -44,24 +61,72 @@ class Transaction extends Model
             'paid_at' => 'datetime',
             'failed_at' => 'datetime',
             'expires_at' => 'datetime',
+            'stock_reserved_at' => 'datetime',
+            'stock_released_at' => 'datetime',
+            'ticket_email_sent_at' => 'datetime',
+            'refunded_at' => 'datetime',
         ];
     }
 
-    /**
-     * Relation avec le billet
-     */
-    public function billet()
+    public function billet(): BelongsTo
     {
-        return $this->belongsTo(Billet::class);
+        return $this->belongsTo(Billet::class)->withTrashed();
     }
 
-    public function evenement()
+    public function evenement(): BelongsTo
     {
-        return $this->belongsTo(Evenement::class, 'evenement_id');
+        return $this->belongsTo(Evenement::class, 'evenement_id')->withTrashed();
     }
 
-    public function typeBillet()
+    public function typeBillet(): BelongsTo
     {
         return $this->belongsTo(TypeBillet::class, 'type_billet_id');
+    }
+
+    public function refundedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'refunded_by');
+    }
+
+    public function events(): HasMany
+    {
+        return $this->hasMany(TransactionEvent::class)->orderBy('created_at')->orderBy('id');
+    }
+
+    public function log(string $type, string $message, array $data = [], ?User $user = null): TransactionEvent
+    {
+        return $this->events()->create([
+            'type' => $type,
+            'message' => $message,
+            'data' => $data ?: null,
+            'user_id' => $user?->id ?? auth()->id(),
+            'ip_address' => request()?->ip(),
+            'created_at' => now(),
+        ]);
+    }
+
+    public function deviseEnum(): Devise
+    {
+        return Devise::tryFrom((string) $this->devise) ?? Devise::CDF;
+    }
+
+    public function montantFormate(): string
+    {
+        return $this->deviseEnum()->format($this->montant);
+    }
+
+    public function isPaid(): bool
+    {
+        return $this->statut?->isPaid() ?? false;
+    }
+
+    public function hasReservedStock(): bool
+    {
+        return $this->stock_reserved_at !== null && $this->stock_released_at === null;
+    }
+
+    public function getRouteKeyName(): string
+    {
+        return 'id';
     }
 }

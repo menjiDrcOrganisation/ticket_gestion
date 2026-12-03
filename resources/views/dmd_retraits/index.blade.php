@@ -1,159 +1,75 @@
-@extends('layouts.main')
+@extends('layouts.backoffice')
 @section('title', 'Demandes de retrait')
-
+@section('breadcrumb', 'Opérations · Demandes de retrait')
+@php use App\Enums\{Devise, RetraitStatut}; @endphp
 @section('content')
-<div class="container mx-auto px-6 py-10">
-    {{-- des gid pour indicateur --}}
-    {{-- 'totaldmd', 'totalmontantdmd', 'totalmontantdmdapprouve', 'totalmontantdmdenattente', 'totalmontantdmdrefuse' --}}
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+<x-bo.page-header title="Demandes de retrait" subtitle="Le solde disponible de l'organisateur est affiché pour chaque demande, devise par devise."/>
 
-    {{-- <div class="p-6 bg-white rounded-xl shadow">
-        <h3 class="font-bold text-lg">Total Demandes</h3>
-        <p class="text-2xl font-extrabold">{{ $stats['totaldmd'] }}</p>
-    </div> --}}
-
-    {{-- <div class="p-6 bg-white rounded-xl shadow">
-        <h3 class="font-bold text-lg">Montant Total</h3>
-        <p class="text-2xl font-extrabold">{{ number_format($stats['totalmontantdmd']) }} FC</p>
-    </div> --}}
-
-    <div class="p-6 bg-white rounded-xl shadow">
-        <h3 class="font-bold text-lg">Montant Approuvé</h3>
-        <p class="text-2xl font-extrabold text-green-600">
-            {{ number_format($stats['totalmontantdmdapprouve']) }} FC
-        </p>
-    </div>
-
-    <div class="p-6 bg-white rounded-xl shadow">
-        <h3 class="font-bold text-lg">Montant en Attente</h3>
-        <p class="text-2xl font-extrabold text-yellow-500">
-            {{ number_format($stats['totalmontantdmdenattente']) }} FC
-        </p>
-    </div>
-
-    <div class="p-6 bg-white rounded-xl shadow">
-        <h3 class="font-bold text-lg">Montant Refusé</h3>
-        <p class="text-2xl font-extrabold text-red-600">
-            {{ number_format($stats['totalmontantdmdrefuse']) }} FC
-        </p>
-    </div>
-
+<div class="mb-5 grid gap-4 sm:grid-cols-3">
+    @foreach(RetraitStatut::cases() as $s)
+        <div class="card p-5">
+            <div class="flex items-center justify-between"><x-bo.status :value="$s"/><span class="text-sm text-ink-muted">{{ $stats->where('statut', $s)->sum('n') }} demande(s)</span></div>
+            <div class="mt-3 font-display text-lg font-bold">{{ Devise::CDF->format($stats->where('statut', $s)->where('devise', 'CDF')->sum('total')) }}</div>
+            <div class="text-sm text-ink-muted">{{ Devise::USD->format($stats->where('statut', $s)->where('devise', 'USD')->sum('total')) }}</div>
+        </div>
+    @endforeach
 </div>
 
-    <form method="GET" action="{{ route('dmd_retrait.index') }}" class="mb-6 grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-12 md:items-end">
-        <div class="md:col-span-5">
-            <label for="q" class="mb-1.5 block text-sm font-medium text-slate-600">Recherche</label>
-            <x-app-input id="q" name="q" :value="$search" placeholder="Organisateur, détenteur, montant..." wrapperClass="mb-0" />
-        </div>
-
-        <div class="md:col-span-3">
-            <label for="statut" class="mb-1.5 block text-sm font-medium text-slate-600">Statut</label>
-            <x-app-select id="statut" name="statut" wrapperClass="mb-0">
-                <option value="">Tous les statuts</option>
-                <option value="en_attente" @selected($status === 'en_attente')>En attente</option>
-                <option value="approuve" @selected($status === 'approuve')>Approuvé</option>
-                <option value="refuse" @selected($status === 'refuse')>Refusé</option>
-            </x-app-select>
-        </div>
-
-        <div class="md:col-span-2">
-            <label for="date_from" class="mb-1.5 block text-sm font-medium text-slate-600">Date début</label>
-            <x-app-input id="date_from" type="date" name="date_from" :value="$dateFrom" wrapperClass="mb-0" />
-        </div>
-
-        <div class="md:col-span-2">
-            <label for="date_to" class="mb-1.5 block text-sm font-medium text-slate-600">Date fin</label>
-            <x-app-input id="date_to" type="date" name="date_to" :value="$dateTo" wrapperClass="mb-0" />
-        </div>
-
-        <div class="md:col-span-12 flex flex-wrap gap-2">
-            <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700">
-                Filtrer
-            </button>
-            <a href="{{ route('dmd_retrait.index') }}" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
-                Réinitialiser
-            </a>
-        </div>
-    </form>
-
-    {{-- Tableau des retraits --}}
-    <x-app-table minWidth="1100px" tableClass="[&>tbody>tr:hover]:bg-slate-50" stickyHeader="true">
-        <x-slot:head>
-            <tr>
-                <x-app-th>#</x-app-th>
-                <x-app-th>Organisateur</x-app-th>
-                <x-app-th>Nom du détenteur</x-app-th>
-                <x-app-th>Montant</x-app-th>
-                <x-app-th>Date</x-app-th>
-                <x-app-th>Statut</x-app-th>
-                <x-app-th align="center">Actions</x-app-th>
-            </tr>
-        </x-slot:head>
-
-        <x-slot:body>
-                @forelse($retraits as $retrait)
-                    @php
-                        $rowStatusClass = match($retrait->statut) {
-                            'en_attente', 'en attente', 'attente', 'pending' => 'bg-amber-100 text-amber-700',
-                            'approuve', 'approuvé', 'approved' => 'bg-emerald-100 text-emerald-700',
-                            'refuse', 'refusé', 'rejected' => 'bg-rose-100 text-rose-700',
-                            default => 'bg-slate-100 text-slate-700',
-                        };
-                    @endphp
-                    <tr class="transition">
-                        <x-app-td>{{ $retrait->id }}</x-app-td>
-                        <x-app-td>{{ $retrait->organisateur->user->email ?? 'Inconnu' }}</x-app-td>
-                        <x-app-td class="font-medium text-gray-800">{{ $retrait->nom_detenteur }}</x-app-td>
-                        <x-app-td class="text-green-700 font-semibold" :nowrap="true">
-                            {{ number_format($retrait->montant, 2, ',', ' ') }} FC
-                        </x-app-td>
-                        <x-app-td :nowrap="true">
-                            {{ \Carbon\Carbon::parse($retrait->date)->format('d/m/Y') }}
-                        </x-app-td>
-
-                        {{-- Statut modifiable --}}
-                        <x-app-td>
-                            <form action="{{ route('dmd_retrait.updateStatut', $retrait->id) }}" method="POST">
-                                @csrf
-                                @method('PATCH')
-                                <x-app-select
-                                    name="statut"
-                                    onchange="this.form.submit()"
-                                    wrapperClass="mb-0"
-                                    :inputClass="'px-2 py-1 rounded-full text-xs font-semibold ' . $rowStatusClass"
-                                >
-                                    <option value="en_attente" @selected(in_array($retrait->statut, ['en_attente', 'en attente', 'attente', 'pending'], true))>En attente</option>
-                                    <option value="approuve" @selected(in_array($retrait->statut, ['approuve', 'approuvé', 'approved'], true))>Approuvé</option>
-                                    <option value="refuse" @selected(in_array($retrait->statut, ['refuse', 'refusé', 'rejected'], true))>Refusé</option>
-                                </x-app-select>
-                            </form>
-                        </x-app-td>
-
-                        <x-app-td align="center">
-                            <div class="space-x-4">
-                            <a href="{{ route('dmd_retrait.show', $retrait->id) }}" 
-                               class="text-blue-600 hover:text-blue-800 font-medium transition">👁️ Voir</a>
-                            <form action="{{ route('dmd_retrait.destroy', $retrait->id) }}" 
-                                  method="POST" class="inline"
-                                  onsubmit="return confirm('Supprimer ce retrait ?')">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" 
-                                        class="text-red-600 hover:text-red-800 font-medium transition">🗑️ Supprimer</button>
-                            </form>
+<div class="card">
+    <x-bo.filters>
+        <div class="min-w-[220px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Organisateur, bénéficiaire"></div>
+        <x-bo.select name="statut" label="Statut" :options="RetraitStatut::options()" :value="$status" placeholder="Tous" class="w-40"/>
+        <x-bo.select name="devise" label="Devise" :options="['CDF' => 'CDF', 'USD' => 'USD']" :value="request('devise')" placeholder="Toutes" class="w-28"/>
+    </x-bo.filters>
+    <div class="overflow-x-auto">
+        <table class="table">
+            <thead><tr><th>Organisateur</th><th>Bénéficiaire</th><th class="text-right">Montant</th><th>Solde disponible</th><th>Statut</th><th class="text-right">Décision</th></tr></thead>
+            <tbody>
+            @forelse($retraits as $r)
+                @php($solde = $soldes[$r->organisateur_id][$r->devise] ?? null)
+                <tr>
+                    <td><div class="font-medium">{{ $r->organisateur?->user?->name }}</div><div class="text-xs text-ink-muted">{{ $r->created_at->format('d/m/Y H:i') }}</div></td>
+                    <td>{{ $r->nom_detenteur }}@if($r->motif)<div class="max-w-[220px] truncate text-xs text-ink-muted">{{ $r->motif }}</div>@endif</td>
+                    <td class="whitespace-nowrap text-right font-display font-semibold">{{ $r->montantFormate() }}</td>
+                    <td class="text-xs">@if($solde)<span class="font-semibold">{{ Devise::from($r->devise)->format($solde['disponible']) }}</span> dispo.<br><span class="text-ink-muted">dont {{ Devise::from($r->devise)->format($solde['retraits_en_attente']) }} en attente</span>@endif</td>
+                    <td><x-bo.status :value="$r->statut"/>
+                        @if($r->traite_le)<div class="mt-1 text-[11px] text-ink-muted">{{ $r->traitePar?->name }} · {{ $r->traite_le->format('d/m H:i') }}</div>@endif
+                        @if($r->reference_paiement)<div class="text-[11px] text-ink-muted">Réf. {{ $r->reference_paiement }}</div>@endif
+                        @if($r->motif_refus)<div class="max-w-[200px] truncate text-[11px] text-kimia-text">{{ $r->motif_refus }}</div>@endif
+                    </td>
+                    <td class="text-right" x-data>
+                        @if($r->statut === RetraitStatut::EN_ATTENTE && auth()->user()->can('gerer'))
+                            <div class="inline-flex gap-1.5">
+                                <button class="btn-primary btn-sm" @click="$dispatch('open-modal', 'ok-{{ $r->id }}')">Approuver</button>
+                                <button class="btn-outline btn-sm" @click="$dispatch('open-modal', 'ko-{{ $r->id }}')">Refuser</button>
                             </div>
-                        </x-app-td>
-                    </tr>
-                @empty
-                    <tr><td colspan="7" class="py-6 text-center text-gray-500 italic">
-                        Aucun retrait enregistré pour le moment.
-                    </td></tr>
-                @endforelse
-        </x-slot:body>
-    </x-app-table>
-
-    <div class="mt-5">
-        {{ $retraits->links() }}
+                            <x-bo.modal name="ok-{{ $r->id }}" title="Approuver le retrait">
+                                <form method="POST" action="{{ route('dmd_retrait.updateStatut', $r) }}" class="space-y-4 text-left">@csrf @method('PATCH')
+                                    <input type="hidden" name="statut" value="approuve">
+                                    <p class="text-sm">Versement de <strong>{{ $r->montantFormate() }}</strong> à <strong>{{ $r->nom_detenteur }}</strong>.</p>
+                                    @if($solde && $solde['encaisse'] - $solde['commission'] - $solde['retraits_approuves'] < (float) $r->montant)<p class="rounded-xl bg-kimia-soft p-3 text-sm text-kimia-text">Attention : le solde ne couvre pas ce montant.</p>@endif
+                                    <x-bo.field name="reference_paiement" label="Référence du versement effectué" required/>
+                                    <div class="flex justify-end"><button class="btn-primary">Confirmer l'approbation</button></div>
+                                </form>
+                            </x-bo.modal>
+                            <x-bo.modal name="ko-{{ $r->id }}" title="Refuser le retrait">
+                                <form method="POST" action="{{ route('dmd_retrait.updateStatut', $r) }}" class="space-y-4 text-left">@csrf @method('PATCH')
+                                    <input type="hidden" name="statut" value="refuse">
+                                    <x-bo.field name="motif_refus" type="textarea" label="Motif communiqué à l'organisateur" required/>
+                                    <div class="flex justify-end"><button class="btn-primary">Confirmer le refus</button></div>
+                                </form>
+                            </x-bo.modal>
+                        @else
+                            <span class="text-xs text-ink-muted">{{ $r->statut === RetraitStatut::EN_ATTENTE ? 'À traiter par un admin' : 'Traitée' }}</span>
+                        @endif
+                    </td>
+                </tr>
+            @empty
+                <tr><td colspan="6"><x-bo.empty title="Aucune demande de retrait" icon="arrow-down-tray"/></td></tr>
+            @endforelse
+            </tbody>
+        </table>
     </div>
+    {{ $retraits->links() }}
 </div>
 @endsection

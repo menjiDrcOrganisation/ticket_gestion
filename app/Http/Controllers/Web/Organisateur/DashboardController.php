@@ -3,113 +3,34 @@
 namespace App\Http\Controllers\Web\Organisateur;
 
 use App\Http\Controllers\Controller;
-use App\Models\Billet;
 use App\Models\Evenement;
+use App\Services\DashboardMetricsService;
+use App\Services\OrganisateurBalanceService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, DashboardMetricsService $metrics, OrganisateurBalanceService $balances): View
     {
-        $user = Auth::user();
+        $organisateur = $request->user()->organisateur;
+        abort_unless($organisateur, 403, 'Profil organisateur manquant. Contactez l\'administration.');
 
-        if ($user->role === 'organisateur') {
-            $evenementsOrganisateur = Evenement::where('organisateur_id', $user->organisateur->id)
-                ->orderBy('date_debut', 'desc')
-                ->get(['id', 'nom', 'date_debut']);
-        } elseif ($user->role === 'scanneur') {
-            $evenementsOrganisateur = Evenement::where('scanneur_id', $user->scanneur->id)
-                ->orderBy('date_debut', 'desc')
-                ->get(['id', 'nom', 'date_debut']);
-        } else {
-            return redirect()->back()->with('error', 'Type d’utilisateur inconnu.');
-        }
-
+        $evenements = Evenement::where('organisateur_id', $organisateur->id)->orderByDesc('date_debut')->get(['id', 'nom', 'date_debut', 'statut']);
         $selectedEventId = (int) $request->query('event_id', 0);
-        $allowedEventIds = $evenementsOrganisateur->pluck('id')->all();
 
-        if ($selectedEventId > 0 && ! in_array($selectedEventId, $allowedEventIds, true)) {
+        if (! $evenements->contains('id', $selectedEventId)) {
             $selectedEventId = 0;
         }
 
-        $evenement = $selectedEventId > 0
-            ? $evenementsOrganisateur->firstWhere('id', $selectedEventId)
-            : $evenementsOrganisateur->first();
+        $ids = $selectedEventId ? [$selectedEventId] : $evenements->pluck('id')->all();
 
-        $billetsQuery = Billet::with('evenement', 'type_billet')
-            ->whereIn('evenement_id', $allowedEventIds);
-
-        if ($selectedEventId > 0) {
-            $billetsQuery->where('evenement_id', $selectedEventId);
-        }
-
-        // Les billets annulés (remboursés) ne comptent ni dans les ventes ni dans le remplissage.
-        $billets = $billetsQuery->get()->reject->estAnnule()->values();
-
-        $totalBilletsVendus = 0;
-        $revenusCDF = 0;
-        $revenusUSD = 0;
-        $typesBillets = [[], [], []];
-        $billetsScannes = 0;
-
-        foreach ($billets as $billet) {
-            $eventType = $billet->evenementTypeBillet();
-            if (! $eventType) {
-                continue;
-            }
-
-            $totalBilletsVendus += $billet->quantite;
-
-            // Montants par devise
-            if ($eventType->devise === 'CDF') {
-                $revenusCDF += $eventType->prix_unitaire * $billet->quantite;
-            }
-
-            if ($eventType->devise === 'USD') {
-                $revenusUSD += $eventType->prix_unitaire * $billet->quantite;
-            }
-
-            // Compter billets par type
-
-            $typeName = $billet->type_billet->nom_type ?? 'Type';
-            $typesBillets[0][$typeName] = ($typesBillets[0][$typeName] ?? 0) + $billet->quantite;
-            $typesBillets[1][$typeName] = $eventType->prix_unitaire;
-            $typesBillets[2][$typeName] = $eventType->devise;
-
-            // Compter billets scannés
-
-            $billetsScannes += $billet->quantite - $billet->quantite_fictif;
-
-        }
-
-        $derniersAchats = $billets->sortByDesc('created_at')->take(5)->values();
-
-        $remplissageVendus = 0;
-        $remplissageCapacite = 0;
-        $evolutionRemplissage = [];
-
-        if ($evenement) {
-            $remplissageVendus = $evenement->billetsVendus();
-            $remplissageCapacite = $evenement->capaciteTotale();
-
-            // Le composant attend une liste d'entrées contenant date, vendus et cumul.
-            $evolutionRemplissage = $evenement->evolutionRemplissage();
-        }
-
-        return view('organisateurs.dashboard_org', compact(
-            'evenement',
-            'evenementsOrganisateur',
-            'selectedEventId',
-            'totalBilletsVendus',
-            'revenusCDF',
-            'revenusUSD',
-            'typesBillets',
-            'billetsScannes',
-            'derniersAchats',
-            'remplissageVendus',
-            'remplissageCapacite',
-            'evolutionRemplissage'
-        ));
+        return view('organisateurs.dashboard', [
+            'evenements' => $evenements,
+            'selectedEventId' => $selectedEventId,
+            'evenement' => $selectedEventId ? $evenements->firstWhere('id', $selectedEventId) : null,
+            'stats' => $metrics->organisateurData($ids),
+            'soldes' => $balances->forOrganisateur($organisateur),
+        ]);
     }
 }

@@ -1,146 +1,125 @@
-@extends('layouts.main')
-
+@extends('layouts.backoffice')
 @section('title', 'Notifications')
-
+@section('breadcrumb', 'Opérations · Notifications')
+@php
+    $declencheurs = ['manual' => 'Manuelle', 'purchase' => 'Achat confirmé', 'event_created' => 'Événement créé', 'event_updated' => 'Événement modifié',
+        'event_assigned' => 'Événement attribué', 'event_reminder_24h' => 'Rappel J-1', 'event_cancelled' => 'Événement annulé'];
+    $tons = ['sent' => 'success', 'queued' => 'warning', 'pending' => 'neutral', 'failed' => 'danger', 'skipped' => 'muted'];
+    $libelles = ['sent' => 'Envoyé', 'queued' => 'En file', 'pending' => 'En attente', 'failed' => 'Échec', 'skipped' => '—'];
+@endphp
 @section('content')
-<div class="mx-auto max-w-7xl space-y-8">
-    <section class="rounded-2xl bg-white p-6 shadow-sm">
-        <h2 class="text-xl font-semibold text-slate-900">Créer une notification</h2>
-        <p class="mt-1 text-sm text-slate-500">Envoyez un message par e-mail, SMS ou les deux, immédiatement ou à une date choisie.</p>
+<x-bo.page-header title="Notifications" subtitle="E-mails et SMS aux acheteurs, organisateurs ou groupes de contacts. Les envois automatiques (achat, création, rappel J-1) apparaissent aussi ici.">
+    <x-slot:actions>@can('manage-notifications')<button class="btn-primary" @click="$dispatch('open-modal', 'notif')"><x-heroicon-o-paper-airplane class="h-4 w-4"/> Nouvelle notification</button>@endcan</x-slot:actions>
+</x-bo.page-header>
 
-        @if($errors->any())
-            <div class="mt-4 rounded-lg bg-rose-50 p-4 text-sm text-rose-700">
-                <ul class="list-inside list-disc">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
-            </div>
-        @endif
-
-        <form method="POST" action="{{ route('admin.notifications.store') }}" class="mt-6 grid gap-5 md:grid-cols-2">
-            @csrf
-            <label class="text-sm font-medium text-slate-700">Nom de la notification
-                <input name="name" required maxlength="150" value="{{ old('name') }}" class="mt-1 w-full rounded-lg border-slate-300">
-            </label>
-            <label class="text-sm font-medium text-slate-700">Objet de l’e-mail
-                <input name="subject" maxlength="191" value="{{ old('subject') }}" class="mt-1 w-full rounded-lg border-slate-300">
-            </label>
-            <label class="text-sm font-medium text-slate-700">Canaux
-                <span class="mt-2 flex gap-5">
-                    <span><input type="checkbox" name="channels[]" value="email" @checked(in_array('email', old('channels', ['email', 'sms'])))> E-mail</span>
-                    <span><input type="checkbox" name="channels[]" value="sms" @checked(in_array('sms', old('channels', ['email', 'sms'])))> SMS</span>
-                </span>
-            </label>
-            <label class="text-sm font-medium text-slate-700">Destinataires
-                <select name="audience" id="notification-audience" required class="mt-1 w-full rounded-lg border-slate-300">
-                    <option value="event_buyers" @selected(old('audience') === 'event_buyers')>Acheteurs d’un événement</option>
-                    <option value="organizers" @selected(old('audience') === 'organizers')>Tous les organisateurs</option>
-                    <option value="existing_group" @selected(old('audience') === 'existing_group')>Groupe enregistré</option>
-                    <option value="new_group" @selected(old('audience') === 'new_group')>Créer et enregistrer un groupe</option>
-                </select>
-            </label>
-            <label id="notification-event" class="text-sm font-medium text-slate-700">Événement
-                <select name="event_id" class="mt-1 w-full rounded-lg border-slate-300">
-                    <option value="">Choisir un événement</option>
-                    @foreach($events as $event)
-                        <option value="{{ $event->id }}" @selected(old('event_id') == $event->id)>{{ $event->nom }} — {{ $event->date_debut }}</option>
-                    @endforeach
-                </select>
-            </label>
-            <label id="notification-group" class="hidden text-sm font-medium text-slate-700">Groupe enregistré
-                <select name="group_id" class="mt-1 w-full rounded-lg border-slate-300">
-                    <option value="">Choisir un groupe</option>
-                    @foreach($groups as $group)
-                        <option value="{{ $group->id }}" @selected(old('group_id') == $group->id)>{{ $group->name }} ({{ count($group->members) }} contacts)</option>
-                    @endforeach
-                </select>
-            </label>
-            <div id="notification-new-group" class="hidden space-y-3 md:col-span-2">
-                <label class="block text-sm font-medium text-slate-700">Nom du groupe
-                    <input name="group_name" maxlength="150" value="{{ old('group_name') }}" class="mt-1 w-full rounded-lg border-slate-300">
-                </label>
-                <label class="block text-sm font-medium text-slate-700">Contacts (une ligne par personne : nom ; e-mail ; téléphone)
-                    <textarea name="members" rows="5" placeholder="Amina ; amina@example.com ; +243..." class="mt-1 w-full rounded-lg border-slate-300">{{ old('members') }}</textarea>
-                </label>
-            </div>
-            <label class="text-sm font-medium text-slate-700 md:col-span-2">Message
-                <textarea name="message" rows="5" required maxlength="5000" class="mt-1 w-full rounded-lg border-slate-300">{{ old('message') }}</textarea>
-            </label>
-            <label class="text-sm font-medium text-slate-700">Planifier (laisser vide pour envoyer maintenant)
-                <input type="datetime-local" name="scheduled_at" value="{{ old('scheduled_at') }}" class="mt-1 w-full rounded-lg border-slate-300">
-            </label>
-            <div class="flex items-end">
-                <button class="rounded-lg bg-indigo-600 px-5 py-3 font-semibold text-white hover:bg-indigo-700">Enregistrer la notification</button>
-            </div>
-        </form>
-
-        <p class="mt-5 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">L’envoi SMS nécessite des identifiants Twilio configurés sur le serveur. Les échecs restent visibles dans l’historique.</p>
-    </section>
-
-    <section class="rounded-2xl bg-white p-6 shadow-sm">
-        <h2 class="text-xl font-semibold text-slate-900">Historique des envois</h2>
-        <div class="mt-5 space-y-4">
-            @forelse($campaigns as $campaign)
-                @php
-                    $sent = $campaign->recipients->sum(fn ($recipient) => (int) ($recipient->email_status === 'sent') + (int) ($recipient->sms_status === 'sent'));
-                    $queued = $campaign->recipients->where('email_status', 'queued')->count();
-                    $failed = $campaign->recipients->sum(fn ($recipient) => (int) ($recipient->email_status === 'failed') + (int) ($recipient->sms_status === 'failed'));
-                @endphp
-                <article class="rounded-xl border border-slate-200 p-4">
-                    <div class="flex flex-wrap items-start justify-between gap-4">
-                        <div>
-                            <h3 class="font-semibold text-slate-900">{{ $campaign->name }}</h3>
-                            <p class="mt-1 text-sm text-slate-500">{{ $campaign->trigger }} · {{ implode(', ', $campaign->channels) }} · {{ $campaign->recipients->count() }} destinataire(s)</p>
-                            <p class="mt-1 text-sm">
-                                @if($campaign->cancelled_at)<span class="text-rose-700">Annulée {{ $campaign->cancelled_at->format('d/m/Y H:i') }}</span>
-                                @elseif($campaign->scheduled_at && !$campaign->sent_at)<span class="text-amber-700">Planifiée le {{ $campaign->scheduled_at->format('d/m/Y H:i') }}</span>
-                                @elseif($queued > 0)<span class="text-amber-700">Envoi(s) mis en file le {{ $campaign->sent_at?->format('d/m/Y H:i') }}</span>
-                                @elseif($campaign->sent_at)<span class="text-emerald-700">Traitée le {{ $campaign->sent_at->format('d/m/Y H:i') }}</span>
-                                @else<span class="text-slate-500">En attente</span>@endif
-                                · {{ $sent }} envoyé(s) · {{ $queued }} en file d’attente · {{ $failed }} échec(s)
-                            </p>
-                        </div>
-                        <div class="flex gap-2">
-                            @if(!$campaign->cancelled_at)
-                                <form method="POST" action="{{ route('admin.notifications.send', $campaign) }}">@csrf
-                                    <button class="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50">{{ $campaign->sent_at ? 'Renvoyer' : 'Envoyer maintenant' }}</button>
-                                </form>
-                                <form method="POST" action="{{ route('admin.notifications.cancel', $campaign) }}">@csrf
-                                    <button class="rounded-lg border border-rose-200 px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50">Annuler</button>
-                                </form>
-                            @endif
-                        </div>
+<div class="space-y-4">
+    @forelse($campaigns as $campaign)
+        @php
+            $envoyes = $campaign->recipients->sum(fn ($r) => (int) ($r->email_status === 'sent') + (int) ($r->sms_status === 'sent'));
+            $echecs = $campaign->recipients->sum(fn ($r) => (int) ($r->email_status === 'failed') + (int) ($r->sms_status === 'failed'));
+            $enFile = $campaign->recipients->where('email_status', 'queued')->count();
+        @endphp
+        <div class="card" x-data="{ ouvert: false }">
+            <div class="flex flex-col gap-4 p-5 md:flex-row md:items-center">
+                <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h2 class="font-display font-semibold">{{ $campaign->name }}</h2>
+                        <span class="badge-neutral">{{ $declencheurs[$campaign->trigger] ?? $campaign->trigger }}</span>
+                        @foreach($campaign->channels as $c)<span class="badge-dark">{{ $c === 'sms' ? 'SMS' : 'E-mail' }}</span>@endforeach
                     </div>
-                    <details class="mt-4">
-                        <summary class="cursor-pointer text-sm font-medium text-slate-700">Détail des envois</summary>
-                        <div class="mt-3 overflow-x-auto">
-                            <table class="w-full text-left text-sm">
-                                <thead><tr class="border-b text-slate-500"><th class="py-2">Destinataire</th><th>E-mail</th><th>SMS</th></tr></thead>
-                                <tbody>
-                                    @foreach($campaign->recipients as $recipient)
-                                        <tr class="border-b border-slate-100">
-                                            <td class="py-2">{{ $recipient->name ?: '—' }}<br><span class="text-xs text-slate-500">{{ $recipient->email ?: $recipient->phone }}</span></td>
-                                            <td>{{ $recipient->email_status }} @if($recipient->email_error)<span class="block max-w-xs text-xs text-rose-600">{{ $recipient->email_error }}</span>@endif</td>
-                                            <td>{{ $recipient->sms_status }} @if($recipient->sms_error)<span class="block max-w-xs text-xs text-rose-600">{{ $recipient->sms_error }}</span>@endif</td>
-                                        </tr>
-                                    @endforeach
-                                </tbody>
-                            </table>
-                        </div>
-                    </details>
-                </article>
-            @empty
-                <p class="text-sm text-slate-500">Aucune notification envoyée ou planifiée.</p>
-            @endforelse
+                    <p class="mt-1 text-sm text-ink-muted">
+                        {{ $campaign->recipients->count() }} destinataire(s)
+                        @if($campaign->event) · {{ $campaign->event->nom }} @endif
+                        @if($campaign->group) · groupe « {{ $campaign->group->name }} » @endif
+                    </p>
+                    <p class="mt-1 text-xs">
+                        @if($campaign->cancelled_at)<span class="text-kimia-text">Annulée le {{ $campaign->cancelled_at->format('d/m/Y H:i') }}</span>
+                        @elseif($campaign->scheduled_at && ! $campaign->sent_at)<span class="text-warning">Planifiée le {{ $campaign->scheduled_at->format('d/m/Y H:i') }}</span>
+                        @elseif($enFile > 0)<span class="text-warning">{{ $enFile }} e-mail(s) en file depuis le {{ $campaign->sent_at?->format('d/m/Y H:i') }}</span>
+                        @elseif($campaign->sent_at)<span class="text-success">Traitée le {{ $campaign->sent_at->format('d/m/Y H:i') }}</span>
+                        @endif
+                        · <span class="font-semibold text-success">{{ $envoyes }} envoyé(s)</span>
+                        @if($echecs)· <span class="font-semibold text-kimia-text">{{ $echecs }} échec(s)</span>@endif
+                    </p>
+                </div>
+                <div class="flex shrink-0 flex-wrap gap-2">
+                    <button class="btn-outline btn-sm" @click="ouvert = !ouvert"><x-heroicon-o-eye class="h-4 w-4"/> <span x-text="ouvert ? 'Masquer' : 'Détail'"></span></button>
+                    @can('manage-notifications')
+                        @unless($campaign->cancelled_at)
+                            <form method="POST" action="{{ route('admin.notifications.send', $campaign) }}">@csrf<button class="btn-outline btn-sm"><x-heroicon-o-arrow-path class="h-4 w-4"/> {{ $campaign->sent_at ? 'Renvoyer' : 'Envoyer maintenant' }}</button></form>
+                            @if(! $campaign->sent_at)
+                                <form method="POST" action="{{ route('admin.notifications.cancel', $campaign) }}" data-confirm="Annuler cette notification ?">@csrf<button class="btn-ghost btn-sm">Annuler</button></form>
+                            @endif
+                        @endunless
+                    @endcan
+                </div>
+            </div>
+            <div x-show="ouvert" x-cloak class="border-t border-line">
+                <p class="whitespace-pre-line px-5 py-4 text-sm text-ink-muted">{{ $campaign->message }}</p>
+                <div class="overflow-x-auto">
+                    <table class="table">
+                        <thead><tr><th>Destinataire</th><th>E-mail</th><th>SMS</th></tr></thead>
+                        <tbody>
+                        @foreach($campaign->recipients as $r)
+                            <tr>
+                                <td><div class="font-medium">{{ $r->name ?: '—' }}</div><div class="text-xs text-ink-muted">{{ $r->email }} {{ $r->phone }}</div></td>
+                                <td><span class="badge-{{ $tons[$r->email_status] ?? 'neutral' }}">{{ $libelles[$r->email_status] ?? $r->email_status }}</span>@if($r->email_error)<div class="max-w-xs text-xs text-kimia-text">{{ \Illuminate\Support\Str::limit($r->email_error, 120) }}</div>@endif</td>
+                                <td><span class="badge-{{ $tons[$r->sms_status] ?? 'neutral' }}">{{ $libelles[$r->sms_status] ?? $r->sms_status }}</span>@if($r->sms_error)<div class="max-w-xs text-xs text-kimia-text">{{ \Illuminate\Support\Str::limit($r->sms_error, 120) }}</div>@endif</td>
+                            </tr>
+                        @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
-        <div class="mt-5">{{ $campaigns->links() }}</div>
-    </section>
+    @empty
+        <div class="card"><x-bo.empty title="Aucune notification" icon="paper-airplane">Les notifications envoyées ou planifiées apparaîtront ici.</x-bo.empty></div>
+    @endforelse
 </div>
-<script>
-    const audience = document.getElementById('notification-audience');
-    const toggleAudienceFields = () => {
-        document.getElementById('notification-event').classList.toggle('hidden', audience.value !== 'event_buyers');
-        document.getElementById('notification-group').classList.toggle('hidden', audience.value !== 'existing_group');
-        document.getElementById('notification-new-group').classList.toggle('hidden', audience.value !== 'new_group');
-    };
-    audience.addEventListener('change', toggleAudienceFields);
-    toggleAudienceFields();
-</script>
+<div class="mt-4">{{ $campaigns->links() }}</div>
+
+@can('manage-notifications')
+<x-bo.modal name="notif" title="Nouvelle notification" max-width="max-w-2xl" :show="$errors->any()">
+    <form method="POST" action="{{ route('admin.notifications.store') }}" class="grid gap-4 sm:grid-cols-2" x-data="{ audience: @js(old('audience', 'event_buyers')) }">
+        @csrf
+        <x-bo.field name="name" label="Nom interne" required maxlength="150"/>
+        <x-bo.field name="subject" label="Objet de l'e-mail" maxlength="191" help="Obligatoire si l'e-mail est coché."/>
+        <div class="sm:col-span-2">
+            <span class="label">Canaux</span>
+            <div class="flex gap-4 text-sm">
+                @foreach(['email' => 'E-mail', 'sms' => 'SMS'] as $v => $l)
+                    <label class="flex items-center gap-2"><input type="checkbox" name="channels[]" value="{{ $v }}" @checked(in_array($v, old('channels', ['email', 'sms']), true)) class="rounded border-line text-kimia-action"> {{ $l }}</label>
+                @endforeach
+            </div>
+            @error('channels')<p class="error">{{ $message }}</p>@enderror
+        </div>
+        <div class="sm:col-span-2">
+            <label class="label">Destinataires</label>
+            <select name="audience" x-model="audience" class="input">
+                <option value="event_buyers">Acheteurs d'un événement</option>
+                <option value="organizers">Tous les organisateurs</option>
+                <option value="existing_group">Groupe enregistré</option>
+                <option value="new_group">Nouveau groupe</option>
+            </select>
+            @error('audience')<p class="error">{{ $message }}</p>@enderror
+        </div>
+        <div class="sm:col-span-2" x-show="audience === 'event_buyers'">
+            <x-bo.select name="event_id" label="Événement" :options="$events->pluck('nom', 'id')" placeholder="— Choisir —"/>
+        </div>
+        <div class="sm:col-span-2" x-show="audience === 'existing_group'" x-cloak>
+            <x-bo.select name="group_id" label="Groupe" :options="$groups->pluck('name', 'id')" placeholder="— Choisir —"/>
+        </div>
+        <div class="space-y-4 sm:col-span-2" x-show="audience === 'new_group'" x-cloak>
+            <x-bo.field name="group_name" label="Nom du groupe"/>
+            <x-bo.field name="members" type="textarea" label="Contacts (un par ligne)" placeholder="Amina ; amina@example.com ; +243…" help="Format : Nom ; e-mail ; téléphone. L'e-mail ou le téléphone peut manquer."/>
+        </div>
+        <x-bo.field name="message" type="textarea" label="Message" class="sm:col-span-2" required maxlength="5000" rows="5"/>
+        <x-bo.field name="scheduled_at" type="datetime-local" label="Planifier (facultatif)" help="Laisser vide pour envoyer immédiatement."/>
+        <div class="flex items-end justify-end gap-2">
+            <button type="button" class="btn-outline" @click="$dispatch('close-modal', 'notif')">Annuler</button>
+            <button class="btn-primary"><x-heroicon-o-paper-airplane class="h-4 w-4"/> Envoyer</button>
+        </div>
+    </form>
+</x-bo.modal>
+@endcan
 @endsection

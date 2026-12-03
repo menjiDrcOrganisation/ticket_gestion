@@ -4,621 +4,155 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\InitierTransactionRequest;
-use App\Models\EvenementTypeBillet;
 use App\Models\Transaction;
-use App\Services\ExchangeRateService;
-use App\Services\GenerationBilletService;
-use App\Services\MobileMoneyService;
-use Exception;
+use App\Services\TicketPurchaseService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\URL;
 
+/**
+ * Processus d'achat officiel (le seul) :
+ * initier → valider-paiement → callback / réconciliation → confirmation → téléchargement / email.
+ */
 class TransactionController extends Controller
 {
-    public function __construct(
-        private readonly ExchangeRateService $exchangeRateService,
-        private readonly GenerationBilletService $generationBilletService
-    ) {}
+    public function __construct(private readonly TicketPurchaseService $purchase) {}
 
     public function initier(InitierTransactionRequest $request): JsonResponse
     {
-        $validated = $request->validated();
-
-        $typeBillet = EvenementTypeBillet::with(['evenement', 'typeBillet'])
-            ->where('type_billet_id', $validated['type_billet'])
-            ->where('evenement_id', $validated['id_evenement'])
-            ->first();
-
-        if (! $typeBillet) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Type de billet introuvable pour cet evenement.',
-            ], 404);
-        }
-
-        if ($typeBillet->nombre_billet < $validated['nombre_reel']) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Billets insuffisants.',
-            ], 422);
-        }
-
-        [$montantUnitaireConverti, $total] = $this->calculerMontants(
-            (float) $typeBillet->prix_unitaire,
-            (string) $typeBillet->devise,
-            $validated['devise'],
-            (int) $validated['nombre_reel']
-        );
-
-        $transaction = DB::transaction(function () use ($validated, $montantUnitaireConverti, $total): Transaction {
-            $reference = $this->generateReadableReference();
-
-            return Transaction::create([
-                'reference' => $reference,
-                'montant' => $total,
-                'montant_unitaire' => $montantUnitaireConverti,
-                'nombre_billet' => $validated['nombre_reel'],
-                'numero_telephone' => $validated['numero_client'],
-                'email_client' => $validated['email_client'] ?? null,
-                'nom_complet_client' => $validated['nom_complet_client'],
-                'statut' => 'en_attente',
-                'type' => 'paiement',
-                'methode_paiement' => $validated['service'],
-                'devise' => $validated['devise'],
-                'description' => 'Achat billet evenement',
-                'evenement_id' => $validated['id_evenement'],
-                'type_billet_id' => $validated['type_billet'],
-                'expires_at' => now()->addMinutes(20),
-            ]);
-        });
+        $transaction = $this->purchase->initier($request->validated());
 
         return response()->json([
             'status' => true,
-            'message' => 'Transaction creee avec succes.',
-            'transaction' => $this->buildRecap($transaction, $typeBillet),
+            'message' => 'Commande créée. Places réservées '.config('kimia.reservation_minutes').' minutes.',
+            'transaction' => $this->recap($transaction),
         ], 201);
     }
 
     public function recapitulatif(string $reference): JsonResponse
     {
-        $transaction = Transaction::with(['evenement', 'typeBillet'])
-            ->where('reference', $reference)
-            ->first();
-
-        if (! $transaction) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Transaction introuvable.',
-            ], 404);
-        }
+        $transaction = $this->find($reference);
 
         return response()->json([
             'status' => true,
-            'transaction' => $this->buildRecap($transaction),
-            'can_pay' => in_array($transaction->statut, ['en_attente', 'echoue'], true),
+            'transaction' => $this->recap($transaction),
+            'can_pay' => ($transaction->statut->isPending() || $transaction->statut->value === 'echoue')
+                && ! $transaction->expires_at?->isPast()
+                && $transaction->hasReservedStock(),
         ]);
     }
 
     public function validerPaiement(string $reference): JsonResponse
     {
-        try {
-            // Dans le try : les exceptions métier (NOT_FOUND, ALREADY_PAID, ...) sont converties en réponses HTTP plus bas.
-            $transaction = DB::transaction(function () use ($reference): Transaction {
-                $locked = Transaction::with(['evenement', 'typeBillet'])
-                    ->lockForUpdate()
-                    ->where('reference', $reference)
-                    ->first();
+        $result = $this->purchase->demarrerPaiement($reference);
 
-                if (! $locked) {
-                    throw new Exception('NOT_FOUND');
-                }
-
-                if (in_array($locked->statut, ['paye', 'paye_sans_billet'], true)) {
-                    throw new Exception('ALREADY_PAID');
-                }
-
-                if (
-                    $locked->statut === 'paiement_en_cours'
-                    && $locked->payment_started_at
-                    && $locked->payment_started_at->gt(now()->subMinutes(5))
-                ) {
-                    throw new Exception('ACTIVE_PAYMENT');
-                }
-
-                if ($locked->expires_at && $locked->expires_at->isPast()) {
-                    throw new Exception('EXPIRED');
-                }
-
-                $locked->update([
-                    'statut' => 'paiement_en_cours',
-                    'payment_started_at' => now(),
-                ]);
-
-                return $locked->fresh(['evenement', 'typeBillet']);
-            });
-
-            $payment = MobileMoneyService::initiatePayment([
-                'transaction_reference' => $transaction->reference,
-                'total' => (float) $transaction->montant,
-                'devise' => $transaction->devise,
-                'nom_complet_client' => $transaction->nom_complet_client,
-                'numero_client' => $transaction->numero_telephone,
-                'service' => $transaction->methode_paiement,
-                'callback_url' => $this->resolveCallbackUrl(),
-            ]);
-
-            if (! $payment['status']) {
-                $isUncertain = (bool) ($payment['uncertain'] ?? false);
-
-                if ($isUncertain) {
-                    $transaction->update([
-                        'statut' => 'paiement_en_cours',
-                    ]);
-
-                    return response()->json([
-                        'status' => true,
-                        'pending' => true,
-                        'message' => 'Paiement en cours de traitement. En attente du callback fournisseur.',
-                        'transaction_reference' => $transaction->reference,
-                        'error' => $payment['message'] ?? null,
-                        'gateway_response' => $payment['data'] ?? null,
-                    ], 202);
-                }
-
-                $transaction->update([
-                    'statut' => 'echoue',
-                    'failed_at' => now(),
-                ]);
-
-                return response()->json([
-                    'status' => false,
-                    'message' => 'Echec du lancement du paiement.',
-                    'error' => $payment['message'] ?? null,
-                    'gateway_response' => $payment['data'] ?? null,
-                ], 502);
-            }
-
-            $transaction->update([
-                'provider_reference' => $payment['data']['reference']
-                    ?? $payment['data']['transactionReference']
-                    ?? null,
-            ]);
-
-            return response()->json([
-                'status' => true,
-                'message' => 'Paiement lance. En attente du callback fournisseur.',
-                'transaction_reference' => $transaction->reference,
-                'gateway_response' => $payment['data'] ?? null,
-            ]);
-        } catch (Exception $exception) {
-            if ($exception->getMessage() === 'NOT_FOUND') {
-                return response()->json([
-                    'status' => false,
-                    'message' => 'Transaction introuvable.',
-                ], 404);
-            }
-
-            if ($exception->getMessage() === 'ALREADY_PAID') {
-                return response()->json([
-                    'status' => false,
-                    'message' => 'Cette transaction est deja payee.',
-                ], 409);
-            }
-
-            if ($exception->getMessage() === 'ACTIVE_PAYMENT') {
-                return response()->json([
-                    'status' => false,
-                    'message' => 'Un paiement actif est deja en cours.',
-                ], 409);
-            }
-
-            if ($exception->getMessage() === 'EXPIRED') {
-                return response()->json([
-                    'status' => false,
-                    'message' => 'Transaction expiree. Veuillez recommencer.',
-                ], 422);
-            }
-
-            Log::error('Erreur validerPaiement', ['error' => $exception->getMessage()]);
-
-            return response()->json([
-                'status' => false,
-                'message' => 'Erreur serveur lors de la validation de paiement.',
-            ], 500);
-        }
+        return response()->json($result['body'], $result['status']);
     }
 
-    public function callback(Request $request): JsonResponse
+    public function callback(Request $request, ?string $gateway = null): JsonResponse
     {
-        $payload = $request->all();
-        $callbackStatus = $payload['transactionStatus'] ?? $payload['status'] ?? null;
+        $result = $this->purchase->handleCallback($request, $gateway);
 
-        Log::info('Callback paiement recu.', [
-            'transactionReference' => $payload['transactionReference'] ?? null,
-            'status' => $callbackStatus,
-            'has_signature_header' => $request->header('X-Signature') !== null,
-            'full_payload' => $payload,
-        ]);
-
-        $reference = (string) (
-            $payload['transactionReference']
-                ?? $payload['reference']
-                ?? $payload['transaction_ref']
-                ?? $payload['originatingTransactionId']
-                ?? ''
-        );
-
-        if ($reference === '') {
-            return response()->json([
-                'status' => false,
-                'message' => 'Reference transaction absente.',
-            ], 422);
-        }
-
-        $transaction = Transaction::with(['evenement', 'typeBillet', 'billet'])
-            ->where('reference', $reference)
-            ->first();
-
-        if (! $transaction) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Transaction introuvable.',
-            ], 404);
-        }
-
-        if (in_array($transaction->statut, ['paye', 'paye_sans_billet'], true)) {
-            return response()->json([
-                'status' => true,
-                'message' => 'Transaction deja traitee.',
-            ]);
-        }
-
-        if (! $this->isSuccessfulStatus($callbackStatus)) {
-            $transaction->update([
-                'statut' => 'echoue',
-                'failed_at' => now(),
-                'callback_payload' => $payload,
-                'gateway_reference' => $payload['gatewayReference']
-                    ?? $payload['transactionId']
-                    ?? null,
-            ]);
-
-            return response()->json([
-                'status' => false,
-                'message' => 'Paiement echoue chez le fournisseur.',
-            ], 422);
-        }
-
-        $paidAmount = (float) (
-            $payload['amount']
-                ?? $payload['order']['amount']
-                ?? $payload['order']['cost']['amount']
-                ?? 0
-        );
-
-        if (round($paidAmount, 2) !== round((float) $transaction->montant, 2)) {
-            $transaction->update([
-                'statut' => 'echoue',
-                'failed_at' => now(),
-                'callback_payload' => $payload,
-            ]);
-
-            return response()->json([
-                'status' => false,
-                'message' => 'Montant callback invalide.',
-            ], 422);
-        }
-
-        $isSuccessfulCallback = $this->isSuccessfulStatus($callbackStatus);
-        $verifyUrl = (string) env('MOBILE_MONEY_VERIFY_URL', '');
-
-        if ($isSuccessfulCallback && $verifyUrl === '') {
-            Log::info('Verification fournisseur ignoree: MOBILE_MONEY_VERIFY_URL absent.', [
-                'reference' => $transaction->reference,
-                'status' => $callbackStatus,
-            ]);
-
-            $verified = [
-                'status' => true,
-                'verified' => true,
-                'data' => ['source' => 'callback-only'],
-            ];
-        } else {
-            $verified = MobileMoneyService::verifyPayment($transaction->reference, (float) $transaction->montant);
-        }
-
-        if (! $verified['status']) {
-            if ($this->isLocalCallbackRelaxed() && $isSuccessfulCallback) {
-                $verified = [
-                    'status' => true,
-                    'verified' => true,
-                    'data' => ['source' => 'local-relaxed-callback'],
-                ];
-            } else {
-                return response()->json([
-                    'status' => false,
-                    'message' => 'Verification serveur fournisseur indisponible.',
-                ], 503);
-            }
-        }
-
-        if (! ($verified['verified'] ?? false)) {
-            $transaction->update([
-                'statut' => 'echoue',
-                'failed_at' => now(),
-                'callback_payload' => $payload,
-                'gateway_reference' => $payload['gatewayReference'] ?? null,
-            ]);
-
-            return response()->json([
-                'status' => false,
-                'message' => 'Paiement non confirme par le fournisseur.',
-            ], 422);
-        }
-
-        $finalized = $this->finaliserPaiement($transaction, $payload);
-
-        return response()->json($finalized);
+        return response()->json($result['body'], $result['status']);
     }
 
     public function confirmation(string $reference): JsonResponse
     {
-        $transaction = Transaction::with('billet')
-            ->where('reference', $reference)
-            ->first();
+        $transaction = $this->find($reference);
 
-        if (! $transaction) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Transaction introuvable.',
-            ], 404);
+        // Le client interroge cette route en attendant : on relance une vérification si le callback tarde.
+        if ($transaction->statut->value === 'paiement_en_cours' && $transaction->payment_started_at?->lt(now()->subSeconds(30))) {
+            $transaction = $this->purchase->reconcile($transaction, 'confirmation');
         }
+
+        $billet = $transaction->billet;
 
         return response()->json([
             'status' => true,
             'numero_commande' => $transaction->reference,
-            'statut' => $transaction->statut,
-            'download_url' => $transaction->billet && $transaction->billet->billetImage
+            'statut' => $transaction->statut->value,
+            'statut_libelle' => $transaction->statut->label(),
+            'paye' => $transaction->isPaid(),
+            'email_envoye' => (bool) $transaction->ticket_email_sent_at,
+            'code_billet' => $transaction->isPaid() ? $billet?->code_billet : null,
+            'download_url' => $transaction->isPaid() && $billet?->billetImage
                 ? route('transactions.download', ['reference' => $transaction->reference])
+                : null,
+            'billet_url' => $transaction->isPaid() && $billet
+                ? URL::signedRoute('billets.public', ['code' => $billet->code_billet])
                 : null,
         ]);
     }
 
+    /** Le client peut demander l'envoi (ou le renvoi) du billet à son adresse email. */
+    public function envoyerEmail(Request $request, string $reference): JsonResponse
+    {
+        $data = $request->validate(['email' => 'required|email:rfc|max:190']);
+        $transaction = $this->find($reference);
+
+        if (! $transaction->isPaid()) {
+            return response()->json(['status' => false, 'message' => 'Paiement non confirmé.'], 422);
+        }
+
+        if ($transaction->ticket_email_attempts >= 5) {
+            return response()->json(['status' => false, 'message' => 'Nombre maximal d\'envois atteint. Contacte le support.'], 429);
+        }
+
+        $this->purchase->envoyerBillet($transaction, $data['email']);
+
+        return response()->json(['status' => true, 'message' => 'Ton billet part à '.$data['email'].'.']);
+    }
+
     public function telechargerBillet(string $reference)
     {
-        $transaction = Transaction::with('billet')
-            ->where('reference', $reference)
-            ->first();
+        $transaction = $this->find($reference);
+        $billet = $transaction->billet;
 
-        if (! $transaction || ! $transaction->billet || ! $transaction->billet->billetImage) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Billet non disponible.',
-            ], 404);
+        if (! $transaction->isPaid() || ! $billet) {
+            return response()->json(['status' => false, 'message' => 'Paiement non confirmé.'], 422);
         }
 
-        if (! in_array($transaction->statut, ['paye', 'paye_sans_billet'], true)) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Paiement non valide.',
-            ], 422);
+        if (! $billet->billetImage || ! Storage::disk('public')->exists($billet->billetImage)) {
+            $this->purchase->genererPdf($transaction);
+            $billet->refresh();
         }
 
-        if (! Storage::disk('public')->exists($transaction->billet->billetImage)) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Fichier billet introuvable.',
-            ], 404);
+        if (! $billet->billetImage || ! Storage::disk('public')->exists($billet->billetImage)) {
+            return response()->json(['status' => false, 'message' => 'Billet en cours de génération. Réessaie dans une minute.'], 409);
         }
 
-        $extension = pathinfo($transaction->billet->billetImage, PATHINFO_EXTENSION);
-        $acheteur = Str::slug((string) ($transaction->nom_complet_client ?: 'acheteur'), '_');
-        $acheteur = $acheteur !== '' ? $acheteur : 'acheteur';
-        $filename = "billet_{$acheteur}_{$transaction->reference}";
-        if ($extension !== '') {
-            $filename .= '.'.strtolower($extension);
-        }
+        return Storage::disk('public')->download($billet->billetImage, $billet->pdfFilename());
+    }
 
-        return Storage::disk('public')->download(
-            $transaction->billet->billetImage,
-            $filename
+    private function find(string $reference): Transaction
+    {
+        return Transaction::with(['evenement', 'typeBillet', 'billet'])->where('reference', $reference)->firstOr(
+            fn () => abort(response()->json(['status' => false, 'message' => 'Transaction introuvable.'], 404))
         );
     }
 
-    private function buildRecap(Transaction $transaction, ?EvenementTypeBillet $typeBillet = null): array
+    private function recap(Transaction $transaction): array
     {
-        $typeBillet ??= EvenementTypeBillet::with(['evenement', 'typeBillet'])
-            ->where('type_billet_id', $transaction->type_billet_id)
-            ->where('evenement_id', $transaction->evenement_id)
-            ->first();
+        $transaction->loadMissing(['evenement', 'typeBillet']);
 
         return [
             'reference' => $transaction->reference,
-            'statut' => $transaction->statut,
+            'statut' => $transaction->statut->value,
+            'statut_libelle' => $transaction->statut->label(),
             'nom_complet_client' => $transaction->nom_complet_client,
+            'email_client' => $transaction->email_client,
+            'service' => $transaction->methode_paiement,
             'expires_at' => $transaction->expires_at?->toIso8601String(),
             'billet' => [
-                'evenement' => $typeBillet?->evenement?->nom,
-                'type' => $typeBillet?->typeBillet?->nom_type,
+                'evenement' => $transaction->evenement?->nom,
+                'type' => $transaction->typeBillet?->nom_type,
                 'quantite' => $transaction->nombre_billet,
                 'prix_unitaire' => (float) $transaction->montant_unitaire,
                 'devise' => $transaction->devise,
                 'montant_total' => (float) $transaction->montant,
+                'montant_formate' => $transaction->montantFormate(),
             ],
-        ];
-    }
-
-    private function calculerMontants(float $montantUnitaire, string $deviseBillet, string $deviseClient, int $quantite): array
-    {
-        $montantConverti = $montantUnitaire;
-
-        if ($deviseBillet !== $deviseClient) {
-            $taux = $this->exchangeRateService->getUSDtoCDF();
-
-            if ($taux <= 0) {
-                throw new Exception('Taux de change invalide.');
-            }
-
-            if ($deviseClient === 'CDF') {
-                $montantConverti = $montantUnitaire * $taux;
-            } else {
-                $montantConverti = $montantUnitaire / $taux;
-            }
-        }
-
-        $total = $montantConverti * $quantite;
-
-        return [round($montantConverti, 2), round($total, 2)];
-    }
-
-    private function generateReadableReference(): string
-    {
-        $timestamp = now()->format('YmdHisv');
-        $uuidPart = strtoupper(str_replace('-', '', (string) Str::uuid()));
-
-        return sprintf('CMD-%s-%s', $timestamp, substr($uuidPart, 0, 12));
-    }
-
-    private function isSignatureValid(Request $request, array $payload): bool
-    {
-        if ($this->isLocalCallbackRelaxed()) {
-            return true;
-        }
-
-        $signature = (string) ($request->header('X-Signature') ?? $payload['signature'] ?? '');
-        $secret = (string) env('MOBILE_MONEY_CALLBACK_SECRET', '');
-
-        if ($secret === '' || $signature === '') {
-            return false;
-        }
-
-        $rawPayload = $request->getContent();
-        $expected = hash_hmac('sha256', $rawPayload, $secret);
-
-        return hash_equals($expected, $signature);
-    }
-
-    private function isLocalCallbackRelaxed(): bool
-    {
-        return app()->environment('local') && filter_var(env('MOBILE_MONEY_RELAXED_LOCAL_CALLBACK', false), FILTER_VALIDATE_BOOL);
-    }
-
-    private function isSuccessfulStatus(mixed $status): bool
-    {
-        return in_array(strtoupper((string) $status), ['SUCCESS', 'PAID', 'COMPLETED'], true);
-    }
-
-    private function resolveCallbackUrl(): string
-    {
-        $baseUrl = rtrim((string) env('MOBILE_MONEY_CALLBACK_BASE_URL', ''), '/');
-
-        if ($baseUrl !== '') {
-            return $baseUrl.'/api/transactions/callback';
-        }
-
-        return route('transactions.callback');
-    }
-
-    private function finaliserPaiement(Transaction $transaction, array $payload): array
-    {
-        $resultat = DB::transaction(function () use ($transaction, $payload): array {
-            $locked = Transaction::with('billet')
-                ->lockForUpdate()
-                ->findOrFail($transaction->id);
-
-            if ($locked->billet_id || $locked->billet) {
-                return [
-                    'deja_traitee' => true,
-                    'transaction' => $locked,
-                    'billet' => $locked->billet,
-                ];
-            }
-
-            $billet = $this->generationBilletService->creerBillet($locked);
-
-            $locked->update([
-                'billet_id' => $billet->id,
-                'gateway_reference' => $payload['gatewayReference']
-                    ?? $payload['transactionReference']
-                    ?? null,
-                'callback_payload' => $payload,
-                'paid_at' => $locked->paid_at ?? now(),
-            ]);
-
-            return [
-                'deja_traitee' => false,
-                'transaction' => $locked->fresh(['evenement']),
-                'billet' => $billet,
-            ];
-        });
-
-        $transactionFinalisee = $resultat['transaction'];
-        $billet = $resultat['billet'];
-
-        if ($resultat['deja_traitee']) {
-            return [
-                'status' => true,
-                'message' => 'Transaction deja traitee.',
-                'numero_commande' => $transactionFinalisee->reference,
-                'statut' => $transactionFinalisee->statut,
-                'download_url' => $billet?->billetImage
-                    ? route('transactions.download', [
-                        'reference' => $transactionFinalisee->reference,
-                    ])
-                    : null,
-            ];
-        }
-
-        $this->generationBilletService->genererPdf(
-            $transactionFinalisee,
-            $billet
-        );
-
-        $transactionFinalisee->refresh();
-        $billet->refresh();
-
-        try {
-            app(\App\Services\NotificationDispatchService::class)->createCampaign([
-                'name' => 'Confirmation d’achat de billet',
-                'subject' => 'Confirmation de votre achat - '
-                    .($transactionFinalisee->evenement?->nom ?? 'événement'),
-                'message' => sprintf(
-                    "Bonjour %s,\n\nVotre paiement pour l’événement « %s » est confirmé.\nRéférence : %s\nQuantité : %s billet(s).\n\nMerci pour votre achat.",
-                    $transactionFinalisee->nom_complet_client,
-                    $transactionFinalisee->evenement?->nom ?? 'événement',
-                    $transactionFinalisee->reference,
-                    $transactionFinalisee->nombre_billet
-                ),
-                'channels' => ['email', 'sms'],
-                'trigger' => 'purchase',
-                'event_id' => $transactionFinalisee->evenement_id,
-                'source_key' => 'purchase-'.$transactionFinalisee->reference,
-            ], [[
-                'name' => $transactionFinalisee->nom_complet_client,
-                'email' => $transactionFinalisee->email_client,
-                'phone' => $transactionFinalisee->numero_telephone,
-            ]]);
-        } catch (\Throwable $exception) {
-            Log::error('Échec de création de notification de confirmation d’achat', [
-                'transaction_id' => $transactionFinalisee->id,
-                'error' => $exception->getMessage(),
-            ]);
-        }
-
-        return [
-            'status' => true,
-            'message' => 'Paiement confirme.',
-            'numero_commande' => $transactionFinalisee->reference,
-            'statut' => $transactionFinalisee->statut,
-            'download_url' => $billet->billetImage
-                ? route('transactions.download', [
-                    'reference' => $transactionFinalisee->reference,
-                ])
-                : null,
         ];
     }
 }

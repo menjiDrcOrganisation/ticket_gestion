@@ -27,7 +27,7 @@ class SuperAdminSeeder extends Seeder
             [
                 'name' => $name,
                 'password' => Hash::make($password),
-                'role' => 'admin',
+                'role' => User::ROLE_SUPER_ADMIN,
             ]
         );
 

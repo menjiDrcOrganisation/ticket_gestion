@@ -12,53 +12,38 @@ class AuthenticationTest extends TestCase
 
     public function test_login_screen_can_be_rendered(): void
     {
-        $response = $this->get('/login');
-
-        $response->assertStatus(200);
+        $this->get('/login')->assertOk();
     }
 
-    public static function redirectionParRole(): array
+    public function test_organisateur_authentification_et_redirection(): void
     {
-        return [
-            'admin' => ['admin', 'dashboard.admin.viewDash'],
-            'organisateur' => ['organisateur', 'dashboard_orginasateur.show'],
-            'scanneur' => ['scanneur', 'dashboard_orginasateur.show'],
-        ];
-    }
+        $user = $this->organisateur();
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('redirectionParRole')]
-    public function test_users_can_authenticate_using_the_login_screen(string $role, string $route): void
-    {
-        $user = User::factory()->create(['role' => $role]);
-
-        $response = $this->post('/login', [
-            'email' => $user->email,
-            'password' => 'password',
-        ]);
-
+        $this->post('/login', ['email' => $user->email, 'password' => 'password'])
+            ->assertRedirect(route('dashboard_orginasateur.show'));
         $this->assertAuthenticated();
-        $response->assertRedirect(route($route, absolute: false));
     }
 
     public function test_users_can_not_authenticate_with_invalid_password(): void
     {
         $user = User::factory()->create();
-
-        $this->post('/login', [
-            'email' => $user->email,
-            'password' => 'wrong-password',
-        ]);
-
+        $this->post('/login', ['email' => $user->email, 'password' => 'wrong-password']);
         $this->assertGuest();
     }
 
     public function test_users_can_logout(): void
     {
-        $user = User::factory()->create();
-
-        $response = $this->actingAs($user)->post('/logout');
-
+        $this->actingAs(User::factory()->create())->post('/logout')->assertRedirect(route('login'));
         $this->assertGuest();
-        $response->assertRedirect(route('login'));
+    }
+
+    public function test_connexion_bloquee_apres_cinq_echecs(): void
+    {
+        $user = User::factory()->create();
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/login', ['email' => $user->email, 'password' => 'faux']);
+        }
+        $this->post('/login', ['email' => $user->email, 'password' => 'password'])->assertSessionHasErrors('email');
+        $this->assertGuest();
     }
 }

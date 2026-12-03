@@ -1,125 +1,61 @@
-@extends('layouts.org')
-
+@extends('layouts.backoffice')
+@section('title', 'Retraits')
+@section('breadcrumb', 'Mon activité · Retraits')
+@php use App\Enums\Devise; @endphp
 @section('content')
-<div class="mx-auto max-w-7xl space-y-6">
-    <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-                <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Opérations</p>
-                <h1 class="mt-1 text-2xl font-bold text-slate-800">Gestion des retraits</h1>
-            </div>
-            <button id="openModalBtn"
-                    class="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700">
-                Nouveau retrait
-            </button>
+<x-bo.page-header title="Retraits" subtitle="Demandez le versement de vos recettes. Chaque devise a son propre solde.">
+    <x-slot:actions><button class="btn-primary" @click="$dispatch('open-modal', 'retrait')"><x-heroicon-o-arrow-down-tray class="h-4 w-4"/> Demander un retrait</button></x-slot:actions>
+</x-bo.page-header>
+<div class="mb-6 grid gap-4 md:grid-cols-2">
+    @foreach(['CDF', 'USD'] as $dv)
+        @php($s = $soldes[$dv])
+        <div @class(['card p-6', 'bg-kimia-noir text-white border-kimia-noir' => $dv === 'CDF'])>
+            <div class="text-sm {{ $dv === 'CDF' ? 'text-white/60' : 'text-ink-muted' }}">Solde disponible {{ $dv }}</div>
+            <div class="mt-2 font-display text-3xl font-bold">{{ Devise::from($dv)->format($s['disponible']) }}</div>
+            <dl class="mt-4 grid grid-cols-2 gap-2 text-xs {{ $dv === 'CDF' ? 'text-white/60' : 'text-ink-muted' }}">
+                <div>Encaissé<dd class="font-semibold {{ $dv === 'CDF' ? 'text-white' : 'text-ink' }}">{{ Devise::from($dv)->format($s['encaisse']) }}</dd></div>
+                <div>Commission ({{ rtrim(rtrim(number_format($commission * 100, 2, ',', ''), '0'), ',') }} %)<dd class="font-semibold {{ $dv === 'CDF' ? 'text-white' : 'text-ink' }}">{{ Devise::from($dv)->format($s['commission']) }}</dd></div>
+                <div>Déjà versé<dd class="font-semibold {{ $dv === 'CDF' ? 'text-white' : 'text-ink' }}">{{ Devise::from($dv)->format($s['retraits_approuves']) }}</dd></div>
+                <div>En attente<dd class="font-semibold {{ $dv === 'CDF' ? 'text-white' : 'text-ink' }}">{{ Devise::from($dv)->format($s['retraits_en_attente']) }}</dd></div>
+            </dl>
         </div>
-    </div>
-
-    <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <x-indic-dashboard :value="$evenementsCount" title="Mes événements" subtitle="Périmètre" icon="calendar-days" tone="slate" />
-        <x-indic-dashboard :value="$retraits->count()" title="Demandes" subtitle="Total" icon="clipboard-document-list" tone="blue" />
-        <x-indic-dashboard :value="$retraits->where('statut', 'en attente')->count()" title="En attente" subtitle="Traitement" icon="clock" tone="amber" />
-        <x-indic-dashboard :value="number_format((float) $retraits->sum('montant'), 0, ',', ' ') . ' FC'" title="Montant cumulé" subtitle="Demandé" icon="banknotes" tone="emerald" />
-    </div>
-
-    <p class="text-sm text-slate-500">Les demandes de retrait sont globales à votre compte organisateur (tous vos événements).</p>
-
-    <x-app-table minWidth="860px">
-        <x-slot:head>
-            <tr>
-                <x-app-th>#</x-app-th>
-                <x-app-th>Organisateur</x-app-th>
-                <x-app-th>Nom du détenteur</x-app-th>
-                <x-app-th align="right">Montant</x-app-th>
-                <x-app-th align="center">Date</x-app-th>
-                <x-app-th align="center">Statut</x-app-th>
-            </tr>
-        </x-slot:head>
-
-        <x-slot:body>
-            @forelse($retraits as $retrait)
-                <tr class="hover:bg-slate-50 transition">
-                    <x-app-td nowrap>{{ $loop->iteration }}</x-app-td>
-                    <x-app-td>{{ $retrait->organisateur->user->name ?? 'Inconnu' }}</x-app-td>
-                    <x-app-td class="font-medium">{{ $retrait->nom_detenteur }}</x-app-td>
-                    <x-app-td align="right" class="font-semibold text-emerald-700" nowrap>
-                        {{ number_format($retrait->montant, 2, ',', ' ') }} FC
-                    </x-app-td>
-                    <x-app-td align="center" nowrap>{{ \Carbon\Carbon::parse($retrait->date)->format('d/m/Y') }}</x-app-td>
-                    <x-app-td align="center" nowrap>
-                        @php
-                            $status = strtolower((string) $retrait->statut);
-                            $statusClass = match ($status) {
-                                'valide', 'validé' => 'bg-emerald-100 text-emerald-700',
-                                'rejete', 'rejeté' => 'bg-rose-100 text-rose-700',
-                                default => 'bg-amber-100 text-amber-700',
-                            };
-                        @endphp
-                        <span class="rounded-full px-3 py-1 text-xs font-semibold {{ $statusClass }}">{{ $retrait->statut }}</span>
-                    </x-app-td>
+    @endforeach
+</div>
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Mes demandes</h2></div>
+    <div class="overflow-x-auto">
+        <table class="table">
+            <thead><tr><th>Date</th><th>Bénéficiaire</th><th class="text-right">Montant</th><th>Statut</th><th>Détail</th></tr></thead>
+            <tbody>
+            @forelse($retraits as $r)
+                <tr>
+                    <td>{{ $r->created_at->format('d/m/Y H:i') }}</td>
+                    <td>{{ $r->nom_detenteur }}</td>
+                    <td class="text-right font-semibold">{{ $r->montantFormate() }}</td>
+                    <td><x-bo.status :value="$r->statut"/></td>
+                    <td class="text-xs text-ink-muted">@if($r->reference_paiement)Versé · réf. {{ $r->reference_paiement }}@elseif($r->motif_refus)<span class="text-kimia-text">{{ $r->motif_refus }}</span>@else En cours de traitement @endif</td>
                 </tr>
             @empty
-                <tr>
-                    <x-app-td colspan="6" class="py-8 text-center text-slate-500">Aucun retrait enregistré pour le moment.</x-app-td>
-                </tr>
+                <tr><td colspan="5"><x-bo.empty title="Aucune demande" icon="wallet"/></td></tr>
             @endforelse
-        </x-slot:body>
-    </x-app-table>
-</div>
-
-{{-- MODAL : Ajouter un nouveau retrait --}}
-<div id="createModal" class="fixed inset-0 hidden bg-black bg-opacity-50 items-center justify-center z-50">
-    <div class="bg-white rounded-lg shadow-xl w-full max-w-md p-6 relative">
-        <button id="closeModalBtn" class="absolute top-3 right-3 text-gray-400 hover:text-gray-700">✖</button>
-        <h2 class="text-xl font-bold mb-4 text-gray-800"> Nouveau Retrait</h2>
-
-        <form action="{{ route('retraits.store') }}" method="POST" class="space-y-4">
-            @csrf
-            <input type="hidden" name="organisateur_id" value="{{ Auth::user()->organisateur->id ?? '11' }}">
-            <input type="hidden" name="statut" value="en attente">
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Nom du détenteur</label>
-                <x-app-input name="nom_detenteur" placeholder="Nom du détenteur" required wrapperClass="mb-0" />
-            </div>
-
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Montant (FC)</label>
-                <x-app-input type="number" name="montant" placeholder="Montant" required wrapperClass="mb-0" />
-            </div>
-
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Date</label>
-                <x-app-input type="date" name="date" required wrapperClass="mb-0" />
-            </div>
-
-            <div class="flex justify-end">
-                <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-blue-700">
-                    Enregistrer
-                </button>
-            </div>
-        </form>
+            </tbody>
+        </table>
     </div>
+    {{ $retraits->links() }}
 </div>
-
-{{-- Script du modal --}}
-<script>
-    const modal = document.getElementById('createModal');
-    const openBtn = document.getElementById('openModalBtn');
-    const closeBtn = document.getElementById('closeModalBtn');
-
-    openBtn.addEventListener('click', () => {
-        modal.classList.remove('hidden');
-        modal.classList.add('flex');
-    });
-    closeBtn.addEventListener('click', () => {
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
-    });
-    window.addEventListener('click', e => {
-        if (e.target === modal) {
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-        }
-    });
-</script>
+<x-bo.modal name="retrait" title="Demander un retrait" :show="$errors->any()">
+    <form method="POST" action="{{ route('retraits.store') }}" class="space-y-4" x-data="{ devise: @js(old('devise', 'CDF')) }">@csrf
+        <div class="grid grid-cols-2 rounded-xl bg-surface-raised p-1 text-sm font-medium">
+            @foreach(['CDF', 'USD'] as $dv)
+                <label class="cursor-pointer rounded-lg py-2 text-center" :class="devise === '{{ $dv }}' ? 'bg-white shadow-card' : 'text-ink-muted'">
+                    <input type="radio" name="devise" value="{{ $dv }}" x-model="devise" class="sr-only"> {{ $dv }} · {{ Devise::from($dv)->format($soldes[$dv]['disponible']) }}
+                </label>
+            @endforeach
+        </div>
+        <x-bo.field name="montant" type="number" label="Montant" step="0.01" min="1" required/>
+        <x-bo.field name="nom_detenteur" label="Bénéficiaire (nom du compte Mobile Money ou bancaire)" required/>
+        <x-bo.field name="motif" type="textarea" label="Précisions (numéro, banque…)"/>
+        <div class="flex justify-end"><button class="btn-primary">Envoyer la demande</button></div>
+    </form>
+</x-bo.modal>
 @endsection

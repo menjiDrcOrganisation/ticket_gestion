@@ -3,11 +3,10 @@
 namespace App\Mail;
 
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Mail\Mailable;
 use Illuminate\Queue\SerializesModels;
 
-class EnvoiMotDePasseOublieMail extends Mailable implements ShouldBeEncrypted
+class EnvoiMotDePasseOublieMail extends Mailable
 {
     use Queueable, SerializesModels;
 
@@ -30,9 +29,12 @@ class EnvoiMotDePasseOublieMail extends Mailable implements ShouldBeEncrypted
     /**
      * Crée une nouvelle instance de message.
      *
+     * @param  string  $email
+     * @param  string  $token
+     * @param  string  $resetUrl
      * @param  array|null  $options  (appName, expires, supportEmail, supportPhone, logo)
      */
-    public function __construct(string $email, string $token, string $resetUrl, array $options = [])
+    public function __construct($email, $token, $resetUrl, $options = [])
     {
         $this->email = $email;
         $this->token = $token;
@@ -40,7 +42,7 @@ class EnvoiMotDePasseOublieMail extends Mailable implements ShouldBeEncrypted
         $this->appName = $options['appName'] ?? config('app.name');
         $this->expires = $options['expires'] ?? '60 minutes';
         $this->supportEmail = $options['supportEmail'] ?? config('mail.from.address');
-        $this->supportPhone = $options['supportPhone'] ?? null;
+        $this->supportPhone = $options['supportPhone'] ?? '+243 84 747 374 5';
         $this->logo = $options['logo'] ?? null;
     }
 

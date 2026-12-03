@@ -6,7 +6,6 @@ use App\Models\AuditLog;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
@@ -150,14 +149,13 @@ class AuditTrail
                 continue;
             }
 
-            // Les fichiers envoyés ne sont pas sérialisables en JSON : on ne conserve que leur nom.
-            if ($value instanceof UploadedFile) {
-                $sanitized[$key] = '[FILE] '.$value->getClientOriginalName();
+            if ($value instanceof \Illuminate\Http\UploadedFile) {
+                $sanitized[$key] = '[fichier '.$value->getClientOriginalName().', '.$value->getSize().' o]';
 
                 continue;
             }
 
-            $sanitized[$key] = $value;
+            $sanitized[$key] = is_scalar($value) || $value === null ? $value : '['.get_debug_type($value).']';
         }
 
         return $sanitized;

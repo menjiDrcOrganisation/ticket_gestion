@@ -1,60 +1,15 @@
-﻿<!DOCTYPE html>
-<html lang="fr">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mot de passe oublié | Ticket Gestion</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-</head>
-
-<body class="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-900 via-blue-700 to-orange-500">
-
-    <div class="bg-white/95 backdrop-blur-md shadow-2xl rounded-2xl p-8 w-full max-w-md">
-        <h2 class="text-3xl font-bold text-center text-gray-800 mb-6">
-            Mot de passe oublié
-        </h2>
-
-        <p class="text-center text-gray-600 mb-4 text-sm">
-            Entrez votre adresse e-mail et nous vous enverrons un lien pour réinitialiser votre mot de passe.
-        </p>
-
-        <!-- Message de statut (si email envoyé) -->
-        @if (session('status'))
-            <div class="mb-4 p-3 text-green-700 bg-green-100 border border-green-300 rounded-lg text-sm">
-                {{ session('status') }}
-            </div>
-        @endif
-
-        <form method="POST" action="{{ route('password.email') }}">
-            @csrf
-
-            <!-- Email -->
-            <div class="mb-4">
-                <label for="email" class="block text-sm font-medium text-gray-700">Adresse e-mail</label>
-                <x-app-input id="email" name="email" type="email" :value="old('email')" required autofocus
-                    wrapperClass="mt-1" inputClass="px-4 rounded-lg shadow-sm focus:ring-blue-600 focus:border-blue-600" />
-
-                @error('email')
-                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
-                @enderror
-            </div>
-
-            <!-- Bouton envoyer -->
-            <button type="submit"
-                class="w-full py-2 px-4 bg-gradient-to-r from-blue-700 to-orange-500
-                       hover:from-blue-800 hover:to-orange-600 text-white font-semibold rounded-lg
-                       shadow-md focus:ring-2 focus:ring-blue-400 transition">
-                Envoyer le lien de réinitialisation
-            </button>
-
-            <!-- Retour connexion -->
-            <p class="mt-6 text-center text-sm text-gray-600">
-                <a href="{{ route('login') }}" class="text-blue-600 hover:underline font-medium">
-                    ← Retour à la connexion
-                </a>
-            </p>
-        </form>
-    </div>
-
-</body>
-</html>
+@extends('layouts.guest')
+@section('title', 'Mot de passe oublié')
+@section('content')
+    <a href="{{ route('login') }}" class="mb-6 inline-flex items-center gap-1.5 text-sm text-ink-muted hover:text-ink"><x-heroicon-o-arrow-left class="h-4 w-4"/> Connexion</a>
+    <h1 class="font-display text-3xl font-bold tracking-tight">Mot de passe oublié</h1>
+    <p class="mt-2 text-ink-muted">Indiquez votre adresse : nous vous envoyons un lien pour en choisir un nouveau.</p>
+    @if(session('status'))
+        <div class="mt-6 rounded-xl bg-success-soft px-4 py-3 text-sm font-medium text-success">{{ session('status') }}</div>
+    @endif
+    <form method="POST" action="{{ route('password.email') }}" class="mt-8 space-y-5">
+        @csrf
+        <x-bo.field name="email" type="email" label="Adresse email" required autofocus/>
+        <button class="btn-primary w-full py-3">Envoyer le lien</button>
+    </form>
+@endsection
