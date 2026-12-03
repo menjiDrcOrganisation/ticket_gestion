@@ -56,6 +56,10 @@ Route::middleware(['auth', 'role:admin,super_admin'])->group(function () {
     Route::get('evenements', [EvenementController::class, 'index'])->name('evenements.index');
     Route::get('evenements/{evenement}', [EvenementController::class, 'show'])->whereNumber('evenement')->name('evenements.show');
     Route::get('type_billet', [TypeBilletController::class, 'index'])->name('type_billet.index');
+    Route::get('type_billet/modele/{variante}', [TypeBilletController::class, 'modele'])
+        ->whereIn('variante', ['standard', 'vip', 'invitation'])
+        ->middleware('throttle:20,1')
+        ->name('type_billet.modele');
     Route::get('type_evenements', [TypeEvenementController::class, 'index'])->name('typeEvenement.index');
     Route::get('dmd_events', [DemandeEvenementController::class, 'index'])->name('demandeEvenement.index');
     Route::get('admin/transactions', [TransactionController::class, 'index'])->name('transactions.index');

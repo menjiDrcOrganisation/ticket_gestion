@@ -240,6 +240,11 @@ Avec `PAYMENT_GATEWAY=fake`, le paiement est simulé : on peut suivre tout le pa
 3. Avec `MAIL_MAILER=log`, l'e-mail complet est écrit dans `storage/logs/laravel.log`.
 4. Le billet est visible dans le back-office (Transactions) et peut être scanné depuis le scanner.
 
+**Voir le billet sans faire d'achat** : connecté en administrateur ou super administrateur, ouvrez
+*Billetterie → Catégories* et cliquez sur **Billet modèle**. Pour chaque variante (Standard, VIP, Invitation), l'icône
+œil ouvre l'aperçu du PDF et l'icône flèche le télécharge. Le billet est rendu immédiatement avec des données fictives :
+rien n'est enregistré en base, aucun e-mail n'est envoyé, la file d'attente n'est pas sollicitée.
+
 Si le site public tourne sur une autre adresse, ajoutez-la à `CORS_ALLOWED_ORIGINS`
 (par défaut `http://localhost:3000` et `http://localhost:5173`).
 
@@ -250,10 +255,16 @@ URL HTTPS dans `PAYMENT_CALLBACK_BASE_URL`. Utilisez les clés de **test** (`MOB
 ### 2.9 Lancer les tests et le contrôle de style
 
 ```bash
+composer test                     # tests sans Xdebug (recommandé, voir ci-dessous)
 php artisan test                  # base SQLite en mémoire + paiement simulé (voir phpunit.xml) : n'affecte pas votre base
 php vendor/bin/pint --test        # vérifie le style
 php vendor/bin/pint               # corrige le style
 ```
+
+> **Xdebug et CPU** : le PHP de WAMP active Xdebug par défaut (`xdebug.mode=develop`), ce qui double le temps de
+> génération des billets PDF et fait monter le processeur. `composer test` le désactive automatiquement. Pour
+> `php artisan …` : préfixez la commande avec `XDEBUG_MODE=off` (Git Bash) ou `$env:XDEBUG_MODE="off";` (PowerShell),
+> ou mettez `xdebug.mode=off` dans le `php.ini` du CLI si vous n'utilisez pas le débogueur pas à pas.
 
 Les tests de rendu des pages ont besoin des assets compilés : lancez `npm run build` une fois avant `php artisan test`.
 La CI GitHub (`.github/workflows/ci.yml`) exécute les mêmes commandes, plus une analyse de sécurité Trivy, sur chaque
@@ -276,6 +287,7 @@ push et pull request vers `main` et `dev`.
 | Erreur 413 à l'envoi d'une affiche | limite PHP trop basse | augmenter `upload_max_filesize` et `post_max_size` (affiches : 5 Mo max) |
 | `.env` modifié sans effet | configuration en cache | `php artisan config:clear` |
 | Commit refusé par le hook | style Pint non conforme | `php vendor/bin/pint`, `git add`, recommitter |
+| Processeur à 100 %, tests ou génération des billets très lents | Xdebug actif dans le PHP en ligne de commande | `composer test`, ou `xdebug.mode=off` (voir 2.9) |
 
 ### 2.11 Production : processus à lancer
 

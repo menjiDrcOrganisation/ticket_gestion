@@ -7,6 +7,7 @@ use App\Http\Requests\TypeBillet\StoreTypeBilletRequest;
 use App\Http\Requests\TypeBillet\UpdateTypeBilletRequest;
 use App\Models\EvenementTypeBillet;
 use App\Models\TypeBillet;
+use App\Services\TicketPdfService;
 use Illuminate\Http\Request;
 
 class TypeBilletController extends Controller
@@ -23,6 +24,18 @@ class TypeBilletController extends Controller
             ->withQueryString();
 
         return view('type_billets.index', compact('typeBillets', 'search'));
+    }
+
+    /** Billet modèle (aperçu ou téléchargement) : rendu immédiat avec des données fictives, sans achat. */
+    public function modele(Request $request, string $variante, TicketPdfService $pdf)
+    {
+        $nom = "modele_billet_{$variante}.pdf";
+
+        return response($pdf->sample($variante), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => ($request->boolean('telecharger') ? 'attachment' : 'inline').'; filename="'.$nom.'"',
+            'Cache-Control' => 'no-store',
+        ]);
     }
 
     public function store(StoreTypeBilletRequest $request)

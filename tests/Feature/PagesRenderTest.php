@@ -6,9 +6,11 @@ use App\Models\Billet;
 use App\Models\Evenement;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\TicketPdfService;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
@@ -20,8 +22,26 @@ class PagesRenderTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // Le jeu de démo produit 21 ventes : générer 21 vrais PDF (dompdf) à chaque test coûtait plusieurs minutes de CPU.
+        // Ici seul le rendu des pages est vérifié : un PDF minimal suffit. Le vrai rendu est couvert par
+        // BilletModeleTest et PurchaseFlowTest.
+        $this->instance(TicketPdfService::class, new class extends TicketPdfService
+        {
+            public function generate(Billet $billet, float $prixUnitaire, string $devise, float $total, string $transactionReference, ?Transaction $transaction = null): string
+            {
+                $fichier = 'billets/'.$billet->code_billet.'.pdf';
+                Storage::disk('public')->put($fichier, "%PDF-1.4\n%%EOF\n");
+                $billet->forceFill(['billetImage' => $fichier])->save();
+
+                return $fichier;
+            }
+        });
+
         $this->seed(DatabaseSeeder::class);
         $this->seed(DemoSeeder::class);
+
+        $this->app->forgetInstance(TicketPdfService::class);
     }
 
     public function test_pages_administrateur(): void

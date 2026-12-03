@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Enums\Devise;
 use App\Models\Billet;
+use App\Models\Evenement;
 use App\Models\Transaction;
+use App\Models\TypeBillet;
 use App\Support\QrPng;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Storage;
@@ -51,14 +53,7 @@ class TicketPdfService
 
     public function generate(Billet $billet, float $prixUnitaire, string $devise, float $total, string $transactionReference, ?Transaction $transaction = null): string
     {
-        // Cache des polices dompdf (Poppins / Inter) : le dossier doit exister.
-        if (! is_dir(storage_path('fonts'))) {
-            @mkdir(storage_path('fonts'), 0775, true);
-        }
-
-        $pdf = Pdf::loadView('billetPdf.billet', ['ticket' => $this->viewData($billet, $prixUnitaire, $devise, $total, $transactionReference, $transaction)])
-            ->setPaper('a4', 'portrait')
-            ->setOption(['isRemoteEnabled' => false, 'isFontSubsettingEnabled' => true, 'dpi' => 150, 'defaultFont' => 'Inter']);
+        $pdf = $this->render($this->viewData($billet, $prixUnitaire, $devise, $total, $transactionReference, $transaction));
 
         $fileName = 'billets/'.$billet->code_billet.'.pdf';
         Storage::disk('public')->put($fileName, $pdf->output());
@@ -66,6 +61,52 @@ class TicketPdfService
         $billet->forceFill(['billetImage' => $fileName])->save();
 
         return $fileName;
+    }
+
+    /**
+     * Billet modèle (standard | vip | invitation) pour vérifier le rendu sans passer par un achat.
+     * Les modèles sont construits en mémoire : rien n'est enregistré en base ni sur le disque.
+     */
+    public function sample(string $variante): string
+    {
+        [$categorie, $prix] = match ($variante) {
+            'vip' => ['VIP', 50000.0],
+            'invitation' => ['Invitation', 0.0],
+            default => ['Entrée générale', 20000.0],
+        };
+
+        $evenement = (new Evenement)->forceFill([
+            'nom' => 'Concert de démonstration',
+            'salle' => 'Salle exemple',
+            'adresse' => 'Kinshasa, Gombe',
+            'date_debut' => now()->addMonth()->setTime(20, 0),
+            'heure_debut' => '20:00:00',
+            'heure_fin' => '23:30:00',
+        ])->setRelation('ressource', collect())->setRelation('typeEvenement', null);
+
+        $billet = (new Billet)->forceFill([
+            'code_billet' => 'KT-MODELE'.strtoupper(substr($variante, 0, 3)),
+            'quantite' => 2,
+            'nom_auteur' => 'Client Exemple',
+            'date_achat' => now(),
+        ])->setRelation('evenement', $evenement)
+            ->setRelation('type_billet', (new TypeBillet)->forceFill(['nom_type' => $categorie]));
+
+        $transaction = (new Transaction)->forceFill(['methode_paiement' => 'MPESA']);
+
+        return $this->render($this->viewData($billet, $prix, 'CDF', $prix * 2, 'MODELE', $transaction))->output();
+    }
+
+    private function render(array $ticket): \Barryvdh\DomPDF\PDF
+    {
+        // Cache des polices dompdf (Poppins / Inter) : le dossier doit exister.
+        if (! is_dir(storage_path('fonts'))) {
+            @mkdir(storage_path('fonts'), 0775, true);
+        }
+
+        return Pdf::loadView('billetPdf.billet', ['ticket' => $this->imagesOpaques($ticket)])
+            ->setPaper('a4', 'portrait')
+            ->setOption(['isRemoteEnabled' => false, 'isFontSubsettingEnabled' => true, 'dpi' => 150, 'defaultFont' => 'Inter']);
     }
 
     /** Données communes au PDF, à l'email et à la page billet mobile. */
@@ -159,6 +200,83 @@ class TicketPdfService
     {
         // Charte : QR toujours noir sur blanc, marge de 4 modules, jamais coloré.
         return QrPng::dataUri($content, 12);
+    }
+
+    /**
+     * Performances : dompdf décode les PNG transparents pixel par pixel en PHP (≈ 50 % du temps de rendu).
+     * Pour le PDF, les images sont donc aplaties sur leur couleur de fond réelle (mêmes couleurs que
+     * billetPdf/billet.blade.php) et le symbole blanc est incrusté dans l'en-tête. Le résultat est
+     * mis en cache sur disque : le calcul n'a lieu qu'une fois par variante.
+     */
+    private function imagesOpaques(array $ticket): array
+    {
+        $variante = $ticket['variant'] ?? 'standard';
+        $fondCarte = $variante === 'vip' ? [0x11, 0x11, 0x13] : [0xFF, 0xFF, 0xFF];
+        $fondPage = [0xEE, 0xEF, 0xF3];
+
+        $entete = public_path("brand/billet/header-{$variante}.png");
+        $symboleBlanc = public_path('brand/kimia-symbole-blanc.png');
+        $symboleRouge = public_path('brand/kimia-symbole-rouge.png');
+
+        if (is_file($entete)) {
+            $ticket['header_image'] = $this->opaque('entete-'.$variante, [$entete, $symboleBlanc], function () use ($entete, $symboleBlanc, $fondPage, $fondCarte) {
+                $src = imagecreatefrompng($entete);
+                [$w, $h] = [imagesx($src), imagesy($src)];
+                $img = imagecreatetruecolor($w, $h);
+                // Coins arrondis du haut sur le fond de page, bord inférieur sur le fond de la carte.
+                imagefilledrectangle($img, 0, 0, $w, intdiv($h, 2), imagecolorallocate($img, ...$fondPage));
+                imagefilledrectangle($img, 0, intdiv($h, 2), $w, $h, imagecolorallocate($img, ...$fondCarte));
+                imagecopy($img, $src, 0, 0, 0, 0, $w, $h);
+
+                if (is_file($symboleBlanc)) {
+                    // Position du modèle : left 27 u, top 26 u, hauteur 31 u ; l'en-tête mesure 540 u de large.
+                    $echelle = $w / 540;
+                    $sym = imagecreatefrompng($symboleBlanc);
+                    $sh = (int) round(31 * $echelle);
+                    $sw = (int) round($sh * imagesx($sym) / imagesy($sym));
+                    imagealphablending($img, true);
+                    imagecopyresampled($img, $sym, (int) round(27 * $echelle), (int) round(26 * $echelle), 0, 0, $sw, $sh, imagesx($sym), imagesy($sym));
+                }
+
+                return $img;
+            });
+            $ticket['symbol_white'] = null; // déjà incrusté dans l'en-tête
+        }
+
+        if (is_file($symboleRouge)) {
+            $ticket['symbol_red'] = $this->opaque('symbole-rouge-'.implode('-', $fondCarte), [$symboleRouge], function () use ($symboleRouge, $fondCarte) {
+                $src = imagecreatefrompng($symboleRouge);
+                $img = imagecreatetruecolor(imagesx($src), imagesy($src));
+                imagefill($img, 0, 0, imagecolorallocate($img, ...$fondCarte));
+                imagecopy($img, $src, 0, 0, 0, 0, imagesx($src), imagesy($src));
+
+                return $img;
+            });
+        }
+
+        return $ticket;
+    }
+
+    /** PNG opaque (sans canal alpha) en data URI, mis en cache tant que les fichiers sources ne changent pas. */
+    private function opaque(string $nom, array $sources, \Closure $dessiner): string
+    {
+        static $memoire = [];
+
+        $cle = $nom.'-'.md5(implode('|', array_map(fn ($f) => $f.'@'.(is_file($f) ? filemtime($f) : 0), $sources)));
+        if (isset($memoire[$cle])) {
+            return $memoire[$cle];
+        }
+
+        $fichier = storage_path("framework/cache/billet-pdf/{$cle}.png");
+        if (! is_file($fichier)) {
+            @mkdir(dirname($fichier), 0775, true);
+            $img = $dessiner();
+            imagesavealpha($img, false);
+            imagepng($img, $fichier, 6);
+            imagedestroy($img);
+        }
+
+        return $memoire[$cle] = 'data:image/png;base64,'.base64_encode((string) file_get_contents($fichier));
     }
 
     private function imageDataUri(string $path): ?string

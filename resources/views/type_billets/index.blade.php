@@ -3,7 +3,22 @@
 @section('breadcrumb', 'Billetterie · Catégories')
 @section('content')
 <x-bo.page-header title="Catégories de billets" subtitle="Ex. : Entrée générale, VIP, Tribune d'honneur. Le prix se fixe par événement.">
-    <x-slot:actions>@can('gerer')<button class="btn-primary" @click="$dispatch('open-modal', 'create')"><x-heroicon-o-plus class="h-4 w-4"/> Ajouter une catégorie</button>@endcan</x-slot:actions>
+    <x-slot:actions><div x-data="{ open: false }" class="relative">
+        <button type="button" class="btn-outline" @click="open = ! open" @click.outside="open = false"><x-heroicon-o-eye class="h-4 w-4"/> Billet modèle</button>
+        <div x-show="open" x-cloak x-transition class="absolute right-0 z-20 mt-2 w-72 rounded-xl border border-line bg-white p-2 shadow-lg">
+            <p class="px-2 pb-2 text-xs text-ink-muted">Rendu immédiat avec des données fictives, sans achat.</p>
+            @foreach(['standard' => 'Standard', 'vip' => 'VIP', 'invitation' => 'Invitation'] as $cle => $libelle)
+                <div class="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-raised">
+                    <span class="text-sm font-medium">{{ $libelle }}</span>
+                    <span class="inline-flex gap-1">
+                        <a href="{{ route('type_billet.modele', $cle) }}" target="_blank" rel="noopener" class="btn-icon" title="Aperçu du billet {{ $libelle }}"><x-heroicon-o-eye class="h-4 w-4"/></a>
+                        <a href="{{ route('type_billet.modele', [$cle, 'telecharger' => 1]) }}" class="btn-icon" title="Télécharger le billet {{ $libelle }}"><x-heroicon-o-arrow-down-tray class="h-4 w-4"/></a>
+                    </span>
+                </div>
+            @endforeach
+        </div>
+    </div>
+    @can('gerer')<button class="btn-primary" @click="$dispatch('open-modal', 'create')"><x-heroicon-o-plus class="h-4 w-4"/> Ajouter une catégorie</button>@endcan</x-slot:actions>
 </x-bo.page-header>
 <div class="card">
     <x-bo.filters><div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom de la catégorie"></div></x-bo.filters>
