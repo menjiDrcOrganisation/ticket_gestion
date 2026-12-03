@@ -28,6 +28,7 @@
         <div class="card sm:col-span-2 xl:col-span-4"><x-bo.empty title="Aucun type d'événement" icon="tag"/></div>
     @endforelse
 </div>
+<div class="mt-4">{{ $typeEvenements->links() }}</div>
 <x-bo.modal name="create" title="Nouveau type d'événement">
     <form method="POST" action="{{ route('typeEvenement.store') }}" class="space-y-4">@csrf
         <x-bo.field name="nom_type" label="Nom" required/>

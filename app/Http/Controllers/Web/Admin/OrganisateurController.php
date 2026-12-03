@@ -22,7 +22,7 @@ class OrganisateurController extends Controller
             ->when($search !== '', fn ($q) => $q->where('telephone', 'like', "%{$search}%")
                 ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")))
             ->latest()
-            ->paginate(12)
+            ->paginate(15)
             ->withQueryString();
 
         $soldes = $organisateurs->getCollection()->mapWithKeys(fn ($o) => [$o->id => $balances->forOrganisateur($o)]);

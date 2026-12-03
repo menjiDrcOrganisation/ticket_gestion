@@ -27,13 +27,20 @@ class PortefeulleController extends Controller
                 SUM(CASE WHEN transactions.devise = 'USD' THEN transactions.montant ELSE 0 END) as usd,
                 SUM(transactions.nombre_billet) as billets")
             ->orderByDesc('evenements.date_debut')
-            ->paginate(15)
+            ->paginate(15, ['*'], 'evenements_page')
             ->withQueryString();
 
-        $organisateurs = Organisateur::with('user:id,name,email')->get()
-            ->map(fn ($o) => ['organisateur' => $o, 'soldes' => $balances->forOrganisateur($o)])
-            ->filter(fn ($row) => $row['soldes']['CDF']['encaisse'] > 0 || $row['soldes']['USD']['encaisse'] > 0)
-            ->values();
+        $organisateurs = Organisateur::with('user:id,name,email')
+            ->whereHas('transactions', fn ($query) => $query
+                ->whereIn('transactions.statut', TransactionStatut::paidValues())
+                ->where('transactions.montant', '>', 0))
+            ->latest()
+            ->paginate(15, ['*'], 'organisateurs_page')
+            ->withQueryString()
+            ->through(fn ($organisateur) => [
+                'organisateur' => $organisateur,
+                'soldes' => $balances->forOrganisateur($organisateur),
+            ]);
 
         $totaux = Transaction::whereIn('statut', TransactionStatut::paidValues())
             ->groupBy('devise')->selectRaw('devise, SUM(montant) as total')->pluck('total', 'devise');

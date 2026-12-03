@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Billet;
 use App\Models\Evenement;
 use App\Models\Transaction;
+use App\Models\TypeEvenement;
+use App\Models\TypeBillet;
 use App\Models\User;
 use App\Services\TicketPdfService;
 use Database\Seeders\DatabaseSeeder;
@@ -64,6 +66,48 @@ class PagesRenderTest extends TestCase
         ] as $url) {
             $this->actingAs($admin)->get($url)->assertOk();
         }
+
+        $this->actingAs($admin)
+            ->get(route('admin.organisateurs.index'))
+            ->assertOk()
+            ->assertSee('aria-label="Pagination"', false)
+            ->assertSee('aria-current="page"', false);
+    }
+
+    public function test_types_evenement_sont_paginees(): void
+    {
+        TypeEvenement::factory()->count(13)->sequence(
+            ...array_map(fn ($index) => ['nom_type' => sprintf('ZZ Pagination Type %02d', $index)], range(1, 13))
+        )->create();
+
+        $admin = User::where('email', 'admin@kimiaticket.test')->first();
+
+        $this->actingAs($admin)
+            ->get(route('typeEvenement.index', ['page' => 2]))
+            ->assertOk()
+            ->assertSee('ZZ Pagination Type 01');
+    }
+
+    public function test_categories_billet_acceptent_une_limite_de_page_bornee(): void
+    {
+        TypeBillet::factory()->count(10)->sequence(
+            ...array_map(fn ($index) => ['nom_type' => sprintf('AAA Pagination Billet %02d', $index)], range(1, 10))
+        )->create();
+
+        $admin = User::where('email', 'admin@kimiaticket.test')->first();
+
+        $this->actingAs($admin)
+            ->get(route('type_billet.index', ['per_page' => 3, 'page' => 2]))
+            ->assertOk()
+            ->assertSee('AAA Pagination Billet 04')
+            ->assertDontSee('AAA Pagination Billet 07')
+            ->assertSee('per_page=3');
+
+        $this->actingAs($admin)
+            ->get(route('type_billet.index', ['per_page' => 99]))
+            ->assertOk()
+            ->assertSee('AAA Pagination Billet 06')
+            ->assertDontSee('AAA Pagination Billet 07');
     }
 
     public function test_pages_super_administrateur_en_lecture(): void
