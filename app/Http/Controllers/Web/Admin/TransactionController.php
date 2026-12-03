@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web\Admin;
 
 use App\Enums\BilletStatut;
+use App\Enums\Devise;
 use App\Enums\TransactionStatut;
 use App\Http\Controllers\Controller;
 use App\Models\Evenement;
@@ -20,10 +21,66 @@ class TransactionController extends Controller
 
     public function index(Request $request): View
     {
+        $query = $this->filteredTransactions($request);
+
+        $totaux = (clone $query)->whereIn('statut', TransactionStatut::paidValues())
+            ->groupBy('devise')->selectRaw('devise, SUM(montant) as total, COUNT(*) as n')->get()->keyBy('devise');
+
+        return view('transactions.index', [
+            'transactions' => $query->latest()->paginate(20)->withQueryString(),
+            'totaux' => $totaux,
+            'compteurs' => Transaction::groupBy('statut')->selectRaw('statut, COUNT(*) as n')->pluck('n', 'statut'),
+            'evenements' => Evenement::withTrashed()->orderByDesc('date_debut')->get(['id', 'nom']),
+        ]);
+    }
+
+    public function report(Request $request): View
+    {
+        $validated = $request->validate([
+            'date_debut' => ['required', 'date'],
+            'date_fin' => ['required', 'date', 'after_or_equal:date_debut'],
+            'statut' => ['nullable', Rule::in(array_keys(TransactionStatut::options()))],
+            'q' => ['nullable', 'string', 'max:191'],
+            'evenement_id' => ['nullable', 'integer', 'exists:evenements,id'],
+            'devise' => ['nullable', Rule::in(Devise::values())],
+            'gateway' => ['nullable', Rule::in(['maishapay', 'flexpay'])],
+        ], [
+            'date_debut.required' => 'Choisissez la date de début du rapport.',
+            'date_fin.required' => 'Choisissez la date de fin du rapport.',
+            'date_fin.after_or_equal' => 'La date de fin doit être égale ou postérieure à la date de début.',
+        ]);
+
+        $transactions = $this->filteredTransactions($request)
+            ->orderBy('created_at')
+            ->get();
+
+        $totaux = collect(Devise::cases())->mapWithKeys(function (Devise $devise) use ($transactions): array {
+            $operations = $transactions->where('devise', $devise->value);
+
+            return [$devise->value => [
+                'count' => $operations->count(),
+                'paid_count' => $operations->filter(fn (Transaction $transaction) => $transaction->isPaid())->count(),
+                'paid' => $operations->filter(fn (Transaction $transaction) => $transaction->isPaid())->sum('montant'),
+                'refund_count' => $operations->where('statut', TransactionStatut::REMBOURSE)->count(),
+                'refunded' => $operations->where('statut', TransactionStatut::REMBOURSE)->sum('montant'),
+            ]];
+        });
+
+        return view('transactions.report', [
+            'transactions' => $transactions,
+            'totaux' => $totaux,
+            'dateDebut' => $validated['date_debut'],
+            'dateFin' => $validated['date_fin'],
+            'generatedAt' => now(),
+        ]);
+    }
+
+    private function filteredTransactions(Request $request): \Illuminate\Database\Eloquent\Builder
+    {
         $query = Transaction::query()->with(['evenement:id,nom', 'typeBillet:id,nom_type', 'billet:id,code_billet']);
 
-        if ($request->filled('statut') && TransactionStatut::tryFrom($request->string('statut'))) {
-            $query->where('statut', $request->string('statut'));
+        if ($request->filled('statut') && TransactionStatut::tryFrom((string) $request->input('statut'))) {
+            $query->where('statut', $request->input('statut'));
         }
         if ($request->filled('q')) {
             $q = trim((string) $request->input('q'));
@@ -37,27 +94,19 @@ class TransactionController extends Controller
             $query->where('evenement_id', (int) $request->input('evenement_id'));
         }
         if ($request->filled('devise')) {
-            $query->where('devise', $request->string('devise'));
+            $query->where('devise', $request->input('devise'));
         }
         if ($request->filled('gateway')) {
-            $query->where('gateway', $request->string('gateway'));
+            $query->where('gateway', $request->input('gateway'));
         }
         if ($request->filled('date_debut')) {
-            $query->whereDate('created_at', '>=', $request->date('date_debut'));
+            $query->whereDate('created_at', '>=', $request->input('date_debut'));
         }
         if ($request->filled('date_fin')) {
-            $query->whereDate('created_at', '<=', $request->date('date_fin'));
+            $query->whereDate('created_at', '<=', $request->input('date_fin'));
         }
 
-        $totaux = (clone $query)->whereIn('statut', TransactionStatut::paidValues())
-            ->groupBy('devise')->selectRaw('devise, SUM(montant) as total, COUNT(*) as n')->get()->keyBy('devise');
-
-        return view('transactions.index', [
-            'transactions' => $query->latest()->paginate(20)->withQueryString(),
-            'totaux' => $totaux,
-            'compteurs' => Transaction::groupBy('statut')->selectRaw('statut, COUNT(*) as n')->pluck('n', 'statut'),
-            'evenements' => Evenement::withTrashed()->orderByDesc('date_debut')->get(['id', 'nom']),
-        ]);
+        return $query;
     }
 
     public function show(Transaction $transaction): View

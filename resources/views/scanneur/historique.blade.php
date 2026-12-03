@@ -10,6 +10,9 @@
         <x-bo.select name="event_id" label="Événement" :options="$evenements->pluck('nom', 'id')" :value="request('event_id')" placeholder="Tous" class="w-56"/>
         <x-bo.select name="resultat" label="Résultat" :options="['accepte' => 'Acceptés', 'refuse' => 'Refusés']" :value="request('resultat')" placeholder="Tous" class="w-36"/>
         <div class="min-w-[200px] flex-1"><label class="label">Code billet</label><input name="q" value="{{ request('q') }}" class="input font-mono uppercase" placeholder="KT-…"></div>
+        <div><label class="label">Du</label><input type="date" name="date_debut" value="{{ $dateDebut }}" class="input"></div>
+        <div><label class="label">Au</label><input type="date" name="date_fin" value="{{ $dateFin }}" class="input"></div>
+        <button type="submit" formaction="{{ route('scanneur.historique.report') }}" formmethod="get" class="btn-outline btn-sm h-[42px] px-4"><x-heroicon-o-printer class="h-4 w-4"/> Rapport</button>
     </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">

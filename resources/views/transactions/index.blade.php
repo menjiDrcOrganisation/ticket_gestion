@@ -30,6 +30,9 @@
         <x-bo.select name="gateway" label="Passerelle" :options="['maishapay' => 'MaishaPay', 'flexpay' => 'FlexPay']" :value="request('gateway')" placeholder="Toutes" class="w-36"/>
         <div><label class="label">Du</label><input type="date" name="date_debut" value="{{ request('date_debut') }}" class="input"></div>
         <div><label class="label">Au</label><input type="date" name="date_fin" value="{{ request('date_fin') }}" class="input"></div>
+        <button type="submit" name="report" value="1" formaction="{{ route('transactions.report') }}" formmethod="get" class="btn-outline btn-sm h-[42px] px-4">
+            <x-heroicon-o-printer class="h-4 w-4"/> Générer le rapport
+        </button>
     </x-bo.filters>
 
     <div class="overflow-x-auto">

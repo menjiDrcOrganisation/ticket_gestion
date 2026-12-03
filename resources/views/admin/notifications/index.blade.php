@@ -12,6 +12,14 @@
     <x-slot:actions>@can('manage-notifications')<button class="btn-primary" @click="$dispatch('open-modal', 'notif')"><x-heroicon-o-paper-airplane class="h-4 w-4"/> Nouvelle notification</button>@endcan</x-slot:actions>
 </x-bo.page-header>
 
+<div class="card mb-4">
+    <x-bo.filters>
+        <div><label class="label">Créées du</label><input type="date" name="date_debut" value="{{ $dateDebut }}" class="input"></div>
+        <div><label class="label">Au</label><input type="date" name="date_fin" value="{{ $dateFin }}" class="input"></div>
+        <button type="submit" formaction="{{ route('admin.notifications.report') }}" formmethod="get" class="btn-outline btn-sm h-[42px] px-4"><x-heroicon-o-printer class="h-4 w-4"/> Rapport</button>
+    </x-bo.filters>
+</div>
+
 <div class="space-y-4">
     @forelse($campaigns as $campaign)
         @php

@@ -35,7 +35,12 @@
 
 <div class="card">
     <div class="card-header"><h2 class="card-title">Encaissements par événement</h2></div>
-    <x-bo.filters><div class="min-w-[240px] flex-1"><label class="label">Événement</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom de l'événement"></div></x-bo.filters>
+    <x-bo.filters>
+        <div class="min-w-[240px] flex-1"><label class="label">Événement</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom de l'événement"></div>
+        <div><label class="label">Du</label><input type="date" name="date_debut" value="{{ $dateDebut }}" class="input"></div>
+        <div><label class="label">Au</label><input type="date" name="date_fin" value="{{ $dateFin }}" class="input"></div>
+        <button type="submit" formaction="{{ route('portefeulle.report') }}" formmethod="get" class="btn-outline btn-sm h-[42px] px-4"><x-heroicon-o-printer class="h-4 w-4"/> Rapport</button>
+    </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
             <thead><tr><th>Événement</th><th>Date</th><th>Statut</th><th class="text-right">Billets</th><th class="text-right">CDF</th><th class="text-right">USD</th></tr></thead>

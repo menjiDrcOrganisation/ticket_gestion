@@ -20,6 +20,9 @@
         <div class="min-w-[220px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Organisateur, bénéficiaire"></div>
         <x-bo.select name="statut" label="Statut" :options="RetraitStatut::options()" :value="$status" placeholder="Tous" class="w-40"/>
         <x-bo.select name="devise" label="Devise" :options="['CDF' => 'CDF', 'USD' => 'USD']" :value="request('devise')" placeholder="Toutes" class="w-28"/>
+        <div><label class="label">Reçues du</label><input type="date" name="date_debut" value="{{ $dateDebut }}" class="input"></div>
+        <div><label class="label">Au</label><input type="date" name="date_fin" value="{{ $dateFin }}" class="input"></div>
+        <button type="submit" formaction="{{ route('dmd_retrait.report') }}" formmethod="get" class="btn-outline btn-sm h-[42px] px-4"><x-heroicon-o-printer class="h-4 w-4"/> Rapport</button>
     </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">

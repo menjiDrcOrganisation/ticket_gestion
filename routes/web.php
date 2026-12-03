@@ -54,6 +54,7 @@ Route::middleware(['auth', 'role:admin,super_admin'])->group(function () {
     Route::get('dashboard/admin', [AdminDashboardController::class, 'index'])->name('dashboard.admin.viewDash');
 
     Route::get('evenements', [EvenementController::class, 'index'])->name('evenements.index');
+    Route::get('evenements/rapport', [EvenementController::class, 'report'])->name('evenements.report');
     Route::get('evenements/{evenement}', [EvenementController::class, 'show'])->whereNumber('evenement')->name('evenements.show');
     Route::get('type_billet', [TypeBilletController::class, 'index'])->name('type_billet.index');
     Route::get('type_billet/modele/{variante}', [TypeBilletController::class, 'modele'])
@@ -62,11 +63,16 @@ Route::middleware(['auth', 'role:admin,super_admin'])->group(function () {
         ->name('type_billet.modele');
     Route::get('type_evenements', [TypeEvenementController::class, 'index'])->name('typeEvenement.index');
     Route::get('dmd_events', [DemandeEvenementController::class, 'index'])->name('demandeEvenement.index');
+    Route::get('dmd_events/rapport', [DemandeEvenementController::class, 'report'])->name('demandeEvenement.report');
     Route::get('admin/transactions', [TransactionController::class, 'index'])->name('transactions.index');
+    Route::get('admin/transactions/rapport', [TransactionController::class, 'report'])->name('transactions.report');
     Route::get('admin/transactions/{transaction}', [TransactionController::class, 'show'])->name('transactions.show');
     Route::get('demande-retrait', [DemandeRetraitAdminController::class, 'index'])->name('dmd_retrait.index');
+    Route::get('demande-retrait/rapport', [DemandeRetraitAdminController::class, 'report'])->name('dmd_retrait.report');
     Route::get('portefeuilles', [PortefeulleController::class, 'showMontantEvent'])->name('portefeulle.showMontantEvent');
+    Route::get('portefeuilles/rapport', [PortefeulleController::class, 'report'])->name('portefeulle.report');
     Route::get('admin/organisateurs', [OrganisateurController::class, 'index'])->name('admin.organisateurs.index');
+    Route::get('admin/notifications/rapport', [NotificationController::class, 'report'])->middleware('can:view-notifications')->name('admin.notifications.report');
     Route::get('admin/notifications', [NotificationController::class, 'index'])->middleware('can:view-notifications')->name('admin.notifications.index');
 
     // Comptes : le super admin gère les administrateurs, les admins gèrent organisateurs et contrôleurs (contrôle dans les requêtes)
@@ -168,4 +174,5 @@ Route::middleware(['auth', 'role:admin,organisateur,scanneur'])->prefix('scanneu
     Route::post('/scanne-preview', [ScanneController::class, 'previewScanne'])->middleware('throttle:scan')->name('previewScanne');
     Route::post('/scanne', [ScanneController::class, 'processScan'])->middleware('throttle:scan')->name('processScan');
     Route::get('/historique', [ScanneController::class, 'historique'])->name('historique');
+    Route::get('/historique/rapport', [ScanneController::class, 'rapportHistorique'])->name('historique.report');
 });
