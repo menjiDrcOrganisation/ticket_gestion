@@ -8,6 +8,7 @@ use App\Models\Parametre;
 use App\Models\Transaction;
 use App\Services\Payments\PaymentGatewayManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 /** Administration › Paiement : bascule MaishaPay / FlexPay réservée au super administrateur. */
@@ -105,6 +106,7 @@ class BasculePasserelleTest extends TestCase
 
     public function test_les_callbacks_d_une_passerelle_desactivee_sont_toujours_traites(): void
     {
+        Mail::fake();
         $evenement = $this->evenementEnVente();
         $ref = $this->postJson('/api/v1/transactions/initier', $this->achat($evenement, ['passerelle' => 'fake']))->json('transaction.reference');
         $this->postJson("/api/v1/transactions/{$ref}/valider-paiement")->assertOk();
