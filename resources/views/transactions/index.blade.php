@@ -37,10 +37,11 @@
 
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Commande</th><th>Client</th><th>Événement</th><th class="text-right">Montant</th><th>Paiement</th><th>Statut</th><th>Billet</th></tr></thead>
+            <thead><tr><th>N°</th><th>Commande</th><th>Client</th><th>Événement</th><th class="text-right">Montant</th><th>Paiement</th><th>Statut</th><th>Billet</th></tr></thead>
             <tbody>
             @forelse($transactions as $t)
                 <tr class="cursor-pointer" onclick="window.location='{{ route('transactions.show', $t) }}'">
+                    <td class="text-ink-muted">{{ $transactions->firstItem() + $loop->index }}</td>
                     <td><span class="font-mono text-xs font-semibold">{{ $t->reference }}</span><div class="text-xs text-ink-muted">{{ $t->created_at->format('d/m/Y H:i') }}</div></td>
                     <td><div class="max-w-[180px] truncate font-medium">{{ $t->nom_complet_client }}</div><div class="text-xs text-ink-muted">{{ $t->numero_telephone }}</div></td>
                     <td><div class="max-w-[200px] truncate">{{ $t->evenement?->nom }}</div><div class="text-xs text-ink-muted">{{ $t->nombre_billet }} × {{ $t->typeBillet?->nom_type }}</div></td>
@@ -54,7 +55,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="7"><x-bo.empty title="Aucune transaction" icon="banknotes">Modifiez les filtres pour élargir la recherche.</x-bo.empty></td></tr>
+                <tr><td colspan="8"><x-bo.empty title="Aucune transaction" icon="banknotes">Modifiez les filtres pour élargir la recherche.</x-bo.empty></td></tr>
             @endforelse
             </tbody>
         </table>

@@ -105,10 +105,11 @@
         </div>
         <div class="overflow-x-auto">
             <table class="table">
-                <thead><tr><th>Événement</th><th>Statut</th><th class="text-right">Billets</th><th class="text-right">Encaissé</th></tr></thead>
+                <thead><tr><th>N°</th><th>Événement</th><th>Statut</th><th class="text-right">Billets</th><th class="text-right">Encaissé</th></tr></thead>
                 <tbody>
                 @forelse($d['lists']['topEvenements'] as $row)
                     <tr>
+                        <td class="text-ink-muted">{{ $loop->iteration }}</td>
                         <td><a href="{{ route('evenements.show', $row->evenement_id) }}" class="font-medium hover:text-kimia-text">{{ $row->evenement?->nom ?? '—' }}</a>
                             <div class="text-xs text-ink-muted">{{ $row->evenement?->date_debut?->translatedFormat('d M Y') }}</div></td>
                         <td>@if($row->evenement)<x-bo.status :value="$row->evenement->statut"/>@endif</td>
@@ -116,7 +117,7 @@
                         <td class="whitespace-nowrap text-right">{{ (Devise::tryFrom($row->devise) ?? Devise::CDF)->format($row->montant_total) }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="4"><x-bo.empty title="Aucune vente sur la période" icon="ticket"/></td></tr>
+                    <tr><td colspan="5"><x-bo.empty title="Aucune vente sur la période" icon="ticket"/></td></tr>
                 @endforelse
                 </tbody>
             </table>

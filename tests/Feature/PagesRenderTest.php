@@ -101,6 +101,7 @@ class PagesRenderTest extends TestCase
             ->assertOk()
             ->assertSee('AAA Pagination Billet 04')
             ->assertDontSee('AAA Pagination Billet 07')
+            ->assertSee('<td class="text-ink-muted">4</td>', false)
             ->assertSee('per_page=3');
 
         $this->actingAs($admin)

@@ -10,10 +10,11 @@
     <x-bo.filters><div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom, email, téléphone"></div></x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Organisateur</th><th>Téléphone</th><th>Événements</th><th class="text-right">Solde CDF</th><th class="text-right">Solde USD</th><th class="text-right"></th></tr></thead>
+            <thead><tr><th>N°</th><th>Organisateur</th><th>Téléphone</th><th>Événements</th><th class="text-right">Solde CDF</th><th class="text-right">Solde USD</th><th class="text-right"></th></tr></thead>
             <tbody>
             @forelse($organisateurs as $o)
                 <tr x-data>
+                    <td class="text-ink-muted">{{ $organisateurs->firstItem() + $loop->index }}</td>
                     <td><div class="font-medium">{{ $o->user?->name }} @unless($o->user?->actif)<span class="badge-muted ml-1">Désactivé</span>@endunless</div><div class="text-xs text-ink-muted">{{ $o->user?->email }}</div></td>
                     <td>{{ $o->telephone }}</td>
                     <td>{{ $o->evenements_count }}</td>
@@ -39,7 +40,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="6"><x-bo.empty title="Aucun organisateur" icon="user-group"/></td></tr>
+                <tr><td colspan="7"><x-bo.empty title="Aucun organisateur" icon="user-group"/></td></tr>
             @endforelse
             </tbody>
         </table>

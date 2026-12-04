@@ -19,10 +19,11 @@
     </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Acheteur</th><th>Événement</th><th>Catégorie</th><th>Entrées</th><th class="text-right">Montant</th><th>État</th><th class="text-right">Billet</th></tr></thead>
+            <thead><tr><th>N°</th><th>Acheteur</th><th>Événement</th><th>Catégorie</th><th>Entrées</th><th class="text-right">Montant</th><th>État</th><th class="text-right">Billet</th></tr></thead>
             <tbody>
             @forelse($billets as $b)
                 <tr x-data>
+                    <td class="text-ink-muted">{{ $billets->firstItem() + $loop->index }}</td>
                     <td><div class="font-medium">{{ $b->nom_auteur }}</div><div class="text-xs text-ink-muted">{{ $b->numero }} @if($b->email)· {{ $b->email }}@endif</div><div class="font-mono text-[11px] text-ink-muted">{{ $b->code_billet }}</div></td>
                     <td><div class="max-w-[180px] truncate">{{ $b->evenement?->nom }}</div><div class="text-xs text-ink-muted">{{ $b->date_achat?->format('d/m/Y H:i') }}</div></td>
                     <td>{{ $b->type_billet?->nom_type }}</td>
@@ -49,7 +50,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="7"><x-bo.empty title="Aucun billet vendu" icon="ticket"/></td></tr>
+                <tr><td colspan="8"><x-bo.empty title="Aucun billet vendu" icon="ticket"/></td></tr>
             @endforelse
             </tbody>
         </table>

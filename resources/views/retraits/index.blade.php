@@ -25,10 +25,11 @@
     <div class="card-header"><h2 class="card-title">Mes demandes</h2></div>
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Date</th><th>Bénéficiaire</th><th class="text-right">Montant</th><th>Statut</th><th>Détail</th></tr></thead>
+            <thead><tr><th>N°</th><th>Date</th><th>Bénéficiaire</th><th class="text-right">Montant</th><th>Statut</th><th>Détail</th></tr></thead>
             <tbody>
             @forelse($retraits as $r)
                 <tr>
+                    <td class="text-ink-muted">{{ $retraits->firstItem() + $loop->index }}</td>
                     <td>{{ $r->created_at->format('d/m/Y H:i') }}</td>
                     <td>{{ $r->nom_detenteur }}</td>
                     <td class="text-right font-semibold">{{ $r->montantFormate() }}</td>
@@ -36,7 +37,7 @@
                     <td class="text-xs text-ink-muted">@if($r->reference_paiement)Versé · réf. {{ $r->reference_paiement }}@elseif($r->motif_refus)<span class="text-kimia-text">{{ $r->motif_refus }}</span>@else En cours de traitement @endif</td>
                 </tr>
             @empty
-                <tr><td colspan="5"><x-bo.empty title="Aucune demande" icon="wallet"/></td></tr>
+                <tr><td colspan="6"><x-bo.empty title="Aucune demande" icon="wallet"/></td></tr>
             @endforelse
             </tbody>
         </table>

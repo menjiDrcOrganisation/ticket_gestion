@@ -41,7 +41,7 @@
 
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Événement</th><th>Date</th><th>Organisateur</th><th>Remplissage</th><th>Statut</th><th></th></tr></thead>
+            <thead><tr><th>N°</th><th>Événement</th><th>Date</th><th>Organisateur</th><th>Remplissage</th><th>Statut</th><th></th></tr></thead>
             <tbody>
             @forelse($evenements as $e)
                 @php
@@ -50,6 +50,7 @@
                     $taux = $initial ? round($vendus / $initial * 100) : 0;
                 @endphp
                 <tr>
+                    <td class="text-ink-muted">{{ $evenements->firstItem() + $loop->index }}</td>
                     <td>
                         <div class="flex items-center gap-3">
                             @if($e->affiche())
@@ -75,7 +76,7 @@
                     <td class="text-right"><a href="{{ route('evenements.show', $e) }}" class="btn-outline btn-sm">@can('gerer') Gérer @else Consulter @endcan</a></td>
                 </tr>
             @empty
-                <tr><td colspan="6"><x-bo.empty title="Aucun événement" icon="calendar-days">Créez votre premier événement pour ouvrir la billetterie.</x-bo.empty></td></tr>
+                <tr><td colspan="7"><x-bo.empty title="Aucun événement" icon="calendar-days">Créez votre premier événement pour ouvrir la billetterie.</x-bo.empty></td></tr>
             @endforelse
             </tbody>
         </table>

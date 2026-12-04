@@ -22,11 +22,12 @@
 <div class="card">
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Contrôleur</th><th>Événements confiés</th><th>Scans</th><th>État</th><th class="text-right">Actions</th></tr></thead>
+            <thead><tr><th>N°</th><th>Contrôleur</th><th>Événements confiés</th><th>Scans</th><th>État</th><th class="text-right">Actions</th></tr></thead>
             <tbody>
             @forelse($controleurs as $s)
                 @php($u = $s->user)
                 <tr x-data>
+                    <td class="text-ink-muted">{{ $loop->iteration }}</td>
                     <td><div class="font-medium">{{ $u->name }}</div><div class="text-xs text-ink-muted">{{ $u->email }}</div></td>
                     <td>
                         @forelse($s->evenementsConfies as $e)

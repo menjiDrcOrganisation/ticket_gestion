@@ -23,10 +23,11 @@
 <div class="card">
     <x-bo.filters><div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom de la catégorie"></div></x-bo.filters>
     <table class="table">
-        <thead><tr><th>Catégorie</th><th>Utilisée dans</th><th>Créée le</th><th class="text-right">Actions</th></tr></thead>
+        <thead><tr><th>N°</th><th>Catégorie</th><th>Utilisée dans</th><th>Créée le</th><th class="text-right">Actions</th></tr></thead>
         <tbody>
         @forelse($typeBillets as $tb)
             <tr x-data>
+                <td class="text-ink-muted">{{ $typeBillets->firstItem() + $loop->index }}</td>
                 <td class="font-semibold">{{ $tb->nom_type }}</td>
                 <td>{{ $tb->evenements_count }} événement(s)</td>
                 <td class="text-ink-muted">{{ $tb->created_at?->format('d/m/Y') }}</td>
@@ -48,7 +49,7 @@
                 </td>
             </tr>
         @empty
-            <tr><td colspan="4"><x-bo.empty title="Aucune catégorie" icon="ticket"/></td></tr>
+            <tr><td colspan="5"><x-bo.empty title="Aucune catégorie" icon="ticket"/></td></tr>
         @endforelse
         </tbody>
     </table>

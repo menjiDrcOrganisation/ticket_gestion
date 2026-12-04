@@ -57,10 +57,11 @@
             </div>
             <div class="overflow-x-auto">
                 <table class="table">
-                    <thead><tr><th>Catégorie</th><th>Prix</th><th>Mises en vente</th><th>Vendues / réservées</th><th>Restantes</th></tr></thead>
+                    <thead><tr><th>N°</th><th>Catégorie</th><th>Prix</th><th>Mises en vente</th><th>Vendues / réservées</th><th>Restantes</th></tr></thead>
                     <tbody>
                     @foreach($evenement->tarifs as $t)
                         <tr>
+                            <td class="text-ink-muted">{{ $loop->iteration }}</td>
                             <td class="font-semibold">{{ $t->typeBillet?->nom_type }}</td>
                             <td class="w-40">
                                 <div class="flex items-center gap-1.5">
@@ -78,6 +79,7 @@
                     @endforeach
                     @can('update', $evenement)
                     <tr class="bg-surface-raised/40">
+                        <td class="text-ink-muted">—</td>
                         <td><select name="nouveau[type_billet_id]" class="input min-w-[190px] py-1.5"><option value="">+ Ajouter une catégorie</option>
                             @foreach($typeBillets->whereNotIn('id', $evenement->tarifs->pluck('type_billet_id')) as $tb)<option value="{{ $tb->id }}">{{ $tb->nom_type }}</option>@endforeach</select></td>
                         <td><div class="flex gap-1.5"><input type="number" min="1" step="0.01" name="nouveau[prix_unitaire]" placeholder="Prix" class="input w-24 py-1.5">
@@ -101,10 +103,11 @@
             <div class="card-header"><h2 class="card-title">Dernières commandes</h2><a href="{{ route('transactions.index', ['evenement_id' => $evenement->id]) }}" class="text-sm font-medium text-kimia-text hover:underline">Toutes</a></div>
             <div class="overflow-x-auto">
                 <table class="table">
-                    <thead><tr><th>Référence</th><th>Client</th><th>Billets</th><th>Montant</th><th>Statut</th></tr></thead>
+                    <thead><tr><th>N°</th><th>Référence</th><th>Client</th><th>Billets</th><th>Montant</th><th>Statut</th></tr></thead>
                     <tbody>
                     @forelse($transactions as $tx)
                         <tr>
+                            <td class="text-ink-muted">{{ $loop->iteration }}</td>
                             <td><a href="{{ route('transactions.show', $tx) }}" class="font-mono text-xs font-semibold hover:text-kimia-text">{{ $tx->reference }}</a><div class="text-xs text-ink-muted">{{ $tx->created_at->format('d/m H:i') }}</div></td>
                             <td>{{ $tx->nom_complet_client }}<div class="text-xs text-ink-muted">{{ $tx->numero_telephone }}</div></td>
                             <td>{{ $tx->nombre_billet }} × {{ $tx->typeBillet?->nom_type }}</td>
@@ -112,7 +115,7 @@
                             <td><x-bo.status :value="$tx->statut"/></td>
                         </tr>
                     @empty
-                        <tr><td colspan="5"><x-bo.empty title="Aucune commande" icon="banknotes"/></td></tr>
+                        <tr><td colspan="6"><x-bo.empty title="Aucune commande" icon="banknotes"/></td></tr>
                     @endforelse
                     </tbody>
                 </table>

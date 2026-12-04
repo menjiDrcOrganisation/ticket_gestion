@@ -18,11 +18,12 @@
         <div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom ou email"></div></x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Compte</th><th>Rôle</th><th>État</th><th>Créé le</th><th class="text-right">Actions</th></tr></thead>
+            <thead><tr><th>N°</th><th>Compte</th><th>Rôle</th><th>État</th><th>Créé le</th><th class="text-right">Actions</th></tr></thead>
             <tbody>
             @forelse($users as $u)
                 @php($editable = auth()->user()->peutGererCompte($u))
                 <tr x-data>
+                    <td class="text-ink-muted">{{ $users->firstItem() + $loop->index }}</td>
                     <td><div class="font-medium">{{ $u->name }}</div><div class="text-xs text-ink-muted">{{ $u->email }}</div></td>
                     <td><span class="{{ $u->canSupervise() ? 'badge-dark' : 'badge-neutral' }}">{{ $u->roleLabel() }}</span></td>
                     <td>@if($u->actif)<span class="badge-success">Actif</span>@else<span class="badge-muted">Désactivé</span>@endif</td>
@@ -54,7 +55,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="5"><x-bo.empty title="Aucun compte" icon="users"/></td></tr>
+                <tr><td colspan="6"><x-bo.empty title="Aucun compte" icon="users"/></td></tr>
             @endforelse
             </tbody>
         </table>
