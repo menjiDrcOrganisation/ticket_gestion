@@ -29,6 +29,7 @@ class TransactionController extends Controller
         return view('transactions.index', [
             'transactions' => $query->latest()->paginate(20)->withQueryString(),
             'totaux' => $totaux,
+            'parPasserelle' => Transaction::encaissementsParPasserelle($query),
             'compteurs' => Transaction::groupBy('statut')->selectRaw('statut, COUNT(*) as n')->pluck('n', 'statut'),
             'evenements' => Evenement::withTrashed()->orderByDesc('date_debut')->get(['id', 'nom']),
         ]);
@@ -69,6 +70,7 @@ class TransactionController extends Controller
         return view('transactions.report', [
             'transactions' => $transactions,
             'totaux' => $totaux,
+            'parPasserelle' => Transaction::encaissementsParPasserelle($this->filteredTransactions($request)),
             'dateDebut' => $validated['date_debut'],
             'dateFin' => $validated['date_fin'],
             'generatedAt' => now(),
