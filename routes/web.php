@@ -8,6 +8,7 @@ use App\Http\Controllers\Web\Admin\DemandeRetraitAdminController;
 use App\Http\Controllers\Web\Admin\EvenementController;
 use App\Http\Controllers\Web\Admin\NotificationController;
 use App\Http\Controllers\Web\Admin\OrganisateurController;
+use App\Http\Controllers\Web\Admin\PaiementParametreController;
 use App\Http\Controllers\Web\Admin\PortefeulleController;
 use App\Http\Controllers\Web\Admin\TransactionController;
 use App\Http\Controllers\Web\Admin\TypeBilletController;
@@ -72,6 +73,7 @@ Route::middleware(['auth', 'role:admin,super_admin'])->group(function () {
     Route::get('portefeuilles', [PortefeulleController::class, 'showMontantEvent'])->name('portefeulle.showMontantEvent');
     Route::get('portefeuilles/rapport', [PortefeulleController::class, 'report'])->name('portefeulle.report');
     Route::get('admin/organisateurs', [OrganisateurController::class, 'index'])->name('admin.organisateurs.index');
+    Route::get('admin/paiement', [PaiementParametreController::class, 'index'])->name('admin.paiement.index');
     Route::get('admin/notifications/rapport', [NotificationController::class, 'report'])->middleware('can:view-notifications')->name('admin.notifications.report');
     Route::get('admin/notifications', [NotificationController::class, 'index'])->middleware('can:view-notifications')->name('admin.notifications.index');
 
@@ -81,6 +83,9 @@ Route::middleware(['auth', 'role:admin,super_admin'])->group(function () {
         Route::post('/user', [UserController::class, 'store'])->name('users.store');
         Route::put('/user/{user}', [UserController::class, 'update'])->name('users.update');
         Route::delete('/user/{user}', [UserController::class, 'destroy'])->name('users.destroy');
+
+        // Bascule d'agrégateur de paiement : super administrateur uniquement
+        Route::put('admin/paiement', [PaiementParametreController::class, 'update'])->middleware('can:manage-payment-gateways')->name('admin.paiement.update');
     });
 
     Route::get('admin/audit', [AuditLogController::class, 'index'])->middleware('can:view-audit-logs')->name('admin.audit.index');

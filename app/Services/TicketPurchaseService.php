@@ -43,8 +43,11 @@ class TicketPurchaseService
     public function initier(array $data): Transaction
     {
         $quantite = (int) $data['nombre_reel'];
-        $gatewayName = $data['passerelle'] ?? config('kimia.payments.default');
-        $this->gateways->driver($gatewayName); // valide la passerelle
+        $gatewayName = $data['passerelle'] ?? $this->gateways->defaultName();
+
+        if (! in_array($gatewayName, $this->gateways->enabled(), true)) {
+            throw new PurchaseException("Ce moyen de paiement n'est pas disponible actuellement.", 422, 'gateway_disabled');
+        }
 
         return DB::transaction(function () use ($data, $quantite, $gatewayName) {
             /** @var Evenement|null $evenement */

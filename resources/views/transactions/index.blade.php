@@ -20,6 +20,25 @@
     </div>
 </div>
 
+@if($parPasserelle)
+    <div class="card mb-5 p-5">
+        <p class="text-sm font-medium text-ink-muted">Encaissé par agrégateur (filtre courant) — chaque agrégateur verse sur son propre compte marchand</p>
+        <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            @foreach($parPasserelle as $passerelle => $devises)
+                <div class="rounded-xl border border-line p-4">
+                    <div class="font-display font-semibold">{{ \App\Services\Payments\PaymentGatewayManager::label($passerelle) }}</div>
+                    @foreach($devises as $devise => $t)
+                        <div class="mt-1 flex justify-between text-sm">
+                            <span>{{ Devise::tryFrom($devise)?->format($t['total']) ?? $t['total'].' '.$devise }}</span>
+                            <span class="text-ink-muted">{{ $t['n'] }} payée(s)</span>
+                        </div>
+                    @endforeach
+                </div>
+            @endforeach
+        </div>
+    </div>
+@endif
+
 <div class="card">
     <x-bo.filters>
         <div class="min-w-[220px] flex-1"><label class="label">Recherche</label>

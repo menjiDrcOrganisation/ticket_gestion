@@ -31,6 +31,9 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('view-audit-logs', fn (User $user): bool => $user->isSuperAdmin());
         // Le super admin gère uniquement les comptes administrateurs ; les admins gèrent organisateurs et contrôleurs.
         Gate::define('manage-admins', fn (User $user): bool => $user->isSuperAdmin());
+
+        // Seul le super administrateur choisit l'agrégateur de paiement (MaishaPay / FlexPay)
+        Gate::define('manage-payment-gateways', fn (User $user): bool => $user->isSuperAdmin());
         // Opérations de gestion (créer, modifier, attribuer, valider…) : administrateurs uniquement.
         Gate::define('gerer', fn (User $user): bool => $user->isAdmin());
 

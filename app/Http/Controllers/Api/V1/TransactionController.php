@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\InitierTransactionRequest;
 use App\Models\Transaction;
+use App\Services\Payments\PaymentGatewayManager;
 use App\Services\TicketPurchaseService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,6 +19,20 @@ use Illuminate\Support\Facades\URL;
 class TransactionController extends Controller
 {
     public function __construct(private readonly TicketPurchaseService $purchase) {}
+
+    /** Moyens de paiement proposés aux acheteurs (réglés dans le back-office › Paiement). */
+    public function passerelles(PaymentGatewayManager $gateways): JsonResponse
+    {
+        return response()->json([
+            'status' => true,
+            'defaut' => $gateways->defaultName(),
+            'passerelles' => array_map(fn (string $code) => [
+                'code' => $code,
+                'libelle' => PaymentGatewayManager::label($code),
+                'defaut' => $code === $gateways->defaultName(),
+            ], $gateways->enabled()),
+        ]);
+    }
 
     public function initier(InitierTransactionRequest $request): JsonResponse
     {
