@@ -7,7 +7,10 @@
     <x-slot:actions>@can('gerer')<button class="btn-primary" @click="$dispatch('open-modal', 'create')"><x-heroicon-o-plus class="h-4 w-4"/> Ajouter un organisateur</button>@endcan</x-slot:actions>
 </x-bo.page-header>
 <div class="card">
-    <x-bo.filters><div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom, email, téléphone"></div></x-bo.filters>
+    <x-bo.filters>
+        <div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom, email, téléphone"></div>
+        <x-bo.select name="statut" label="État" :options="['actif' => 'Actif', 'desactive' => 'Désactivé']" :value="$status" placeholder="Tous" class="w-40"/>
+    </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
             <thead><tr><th>N°</th><th>Organisateur</th><th>Téléphone</th><th>Événements</th><th class="text-right">Solde CDF</th><th class="text-right">Solde USD</th><th class="text-right"></th></tr></thead>

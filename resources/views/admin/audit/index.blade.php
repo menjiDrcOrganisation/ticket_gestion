@@ -5,6 +5,7 @@
 <x-bo.page-header title="Journal d'audit" subtitle="Toutes les actions sensibles du back-office, avec leur auteur"/>
 <div class="card">
     <x-bo.filters>
+        <div class="min-w-[220px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Auteur, adresse IP, action, route…"></div>
         <x-bo.select name="action" label="Action" :options="$actions->combine($actions)" :value="request('action')" placeholder="Toutes" class="w-40"/>
         <x-bo.select name="entity_type" label="Objet" :options="$entityTypes->combine($entityTypes)" :value="request('entity_type')" placeholder="Tous" class="w-44"/>
         <x-bo.select name="user_id" label="Auteur" :options="$users->pluck('name', 'id')" :value="request('user_id')" placeholder="Tous" class="w-48"/>

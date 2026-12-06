@@ -12,17 +12,21 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class UserController extends Controller
 {
     public function index(Request $request): View
     {
+        $validated = $request->validate(['actif' => ['nullable', Rule::in(['actif', 'desactive'])]]);
         $search = trim((string) $request->query('q', ''));
+        $status = $validated['actif'] ?? '';
 
         $users = User::query()
             ->when($search !== '', fn ($q) => $q->where(fn ($s) => $s->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")))
             ->when(in_array($request->query('role'), ['super_admin', 'admin', 'organisateur', 'scanneur'], true), fn ($q) => $q->where('role', $request->query('role')))
+            ->when($status !== '', fn ($q) => $q->where('actif', $status === 'actif'))
             ->orderBy('role')->orderBy('name')
             ->paginate(15)
             ->withQueryString();
@@ -30,6 +34,7 @@ class UserController extends Controller
         return view('users.index', [
             'users' => $users,
             'search' => $search,
+            'status' => $status,
             'compteurs' => User::groupBy('role')->selectRaw('role, COUNT(*) as n')->pluck('n', 'role'),
         ]);
     }

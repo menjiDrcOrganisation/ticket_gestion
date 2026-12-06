@@ -20,6 +20,11 @@
 @endif
 
 <div class="card">
+    <x-bo.filters>
+        <div class="min-w-[220px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom ou e-mail"></div>
+        <x-bo.select name="event_id" label="Événement confié" :options="$evenements->pluck('nom', 'id')" :value="$selectedEventId" placeholder="Tous" class="w-52"/>
+        <x-bo.select name="statut" label="État" :options="['actif' => 'Actif', 'a_changer' => 'Mot de passe à changer', 'desactive' => 'Désactivé']" :value="$status" placeholder="Tous" class="w-48"/>
+    </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
             <thead><tr><th>N°</th><th>Contrôleur</th><th>Événements confiés</th><th>Scans</th><th>État</th><th class="text-right">Actions</th></tr></thead>
@@ -70,7 +75,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="5"><x-bo.empty title="Aucun contrôleur" icon="identification">Ajoutez les personnes qui scanneront les billets à l'entrée, puis confiez-leur vos événements. Vous pouvez aussi scanner vous-même.</x-bo.empty></td></tr>
+                <tr><td colspan="6"><x-bo.empty title="Aucun contrôleur" icon="identification">Ajoutez les personnes qui scanneront les billets à l'entrée, puis confiez-leur vos événements. Vous pouvez aussi scanner vous-même.</x-bo.empty></td></tr>
             @endforelse
             </tbody>
         </table>

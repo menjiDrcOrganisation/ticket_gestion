@@ -15,7 +15,9 @@
 </div>
 <div class="card">
     <x-bo.filters>@if(request('role'))<input type="hidden" name="role" value="{{ request('role') }}">@endif
-        <div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom ou email"></div></x-bo.filters>
+        <div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom ou email"></div>
+        <x-bo.select name="actif" label="État" :options="['actif' => 'Actif', 'desactive' => 'Désactivé']" :value="$status" placeholder="Tous" class="w-40"/>
+    </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
             <thead><tr><th>N°</th><th>Compte</th><th>Rôle</th><th>État</th><th>Créé le</th><th class="text-right">Actions</th></tr></thead>

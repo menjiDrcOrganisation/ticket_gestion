@@ -12,6 +12,12 @@
 
 <div class="card mb-6">
     <div class="card-header"><h2 class="card-title">Soldes des organisateurs</h2><span class="text-xs text-ink-muted">encaissé − commission − retraits approuvés ou en attente</span></div>
+    <x-bo.filters>
+        @if($search !== '')<input type="hidden" name="q" value="{{ $search }}">@endif
+        @if($dateDebut)<input type="hidden" name="date_debut" value="{{ $dateDebut }}">@endif
+        @if($dateFin)<input type="hidden" name="date_fin" value="{{ $dateFin }}">@endif
+        <div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="organisateur_q" value="{{ $organisateurSearch }}" class="input" placeholder="Nom ou e-mail de l'organisateur"></div>
+    </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
             <thead><tr><th>N°</th><th>Organisateur</th><th class="text-right">Encaissé CDF</th><th class="text-right">Disponible CDF</th><th class="text-right">Encaissé USD</th><th class="text-right">Disponible USD</th></tr></thead>
@@ -37,6 +43,7 @@
 <div class="card">
     <div class="card-header"><h2 class="card-title">Encaissements par événement</h2></div>
     <x-bo.filters>
+        @if($organisateurSearch !== '')<input type="hidden" name="organisateur_q" value="{{ $organisateurSearch }}">@endif
         <div class="min-w-[240px] flex-1"><label class="label">Événement</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom de l'événement"></div>
         <div><label class="label">Du</label><input type="date" name="date_debut" value="{{ $dateDebut }}" class="input"></div>
         <div><label class="label">Au</label><input type="date" name="date_fin" value="{{ $dateFin }}" class="input"></div>

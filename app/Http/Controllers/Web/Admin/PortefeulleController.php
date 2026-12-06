@@ -17,6 +17,7 @@ class PortefeulleController extends Controller
     public function showMontantEvent(Request $request, OrganisateurBalanceService $balances): View
     {
         $search = trim((string) $request->query('q', ''));
+        $organisateurSearch = trim((string) $request->query('organisateur_q', ''));
 
         $ventes = $this->ventesParEvenement($request, $search);
         $parEvenement = (clone $ventes)
@@ -33,6 +34,8 @@ class PortefeulleController extends Controller
             ->whereHas('transactions', fn ($query) => $query
                 ->whereIn('transactions.statut', TransactionStatut::paidValues())
                 ->where('transactions.montant', '>', 0))
+            ->when($organisateurSearch !== '', fn ($query) => $query->whereHas('user', fn ($user) => $user
+                ->where('name', 'like', "%{$organisateurSearch}%")->orWhere('email', 'like', "%{$organisateurSearch}%")))
             ->latest()
             ->paginate(15, ['*'], 'organisateurs_page')
             ->withQueryString()
@@ -52,6 +55,7 @@ class PortefeulleController extends Controller
             'totaux' => $totaux,
             'commission' => (float) config('kimia.commission_rate'),
             'search' => $search,
+            'organisateurSearch' => $organisateurSearch,
             'dateDebut' => $request->query('date_debut', ''),
             'dateFin' => $request->query('date_fin', ''),
         ]);
@@ -60,6 +64,7 @@ class PortefeulleController extends Controller
     public function report(Request $request, OrganisateurBalanceService $balances): View
     {
         $search = trim((string) $request->query('q', ''));
+        $organisateurSearch = trim((string) $request->query('organisateur_q', ''));
         $ventes = $this->ventesParEvenement($request, $search)
             ->groupBy('evenements.id', 'evenements.nom', 'evenements.date_debut', 'evenements.statut')
             ->selectRaw("evenements.id, evenements.nom, evenements.date_debut, evenements.statut as evenement_statut,
@@ -69,7 +74,10 @@ class PortefeulleController extends Controller
             ->orderByDesc('evenements.date_debut')
             ->get();
 
-        $organisateurs = Organisateur::with('user:id,name,email')->get()
+        $organisateurs = Organisateur::with('user:id,name,email')
+            ->when($organisateurSearch !== '', fn ($query) => $query->whereHas('user', fn ($user) => $user
+                ->where('name', 'like', "%{$organisateurSearch}%")->orWhere('email', 'like', "%{$organisateurSearch}%")))
+            ->get()
             ->map(fn ($organisateur) => ['organisateur' => $organisateur, 'soldes' => $balances->forOrganisateur($organisateur)])
             ->filter(fn ($row) => $row['soldes']['CDF']['encaisse'] > 0 || $row['soldes']['USD']['encaisse'] > 0)
             ->values()
@@ -91,7 +99,8 @@ class PortefeulleController extends Controller
 
         return view('reports.printable', [
             'title' => 'Rapport des portefeuilles',
-            'subtitle' => 'Encaissements confirmés'.$periode.($search !== '' ? ' · recherche : '.$search : ''),
+            'subtitle' => 'Encaissements confirmés'.$periode.($search !== '' ? ' · événement : '.$search : '')
+                .($organisateurSearch !== '' ? ' · organisateur : '.$organisateurSearch : ''),
             'generatedAt' => now(),
             'backUrl' => route('portefeulle.showMontantEvent', $request->query()),
             'summary' => [
@@ -124,6 +133,8 @@ class PortefeulleController extends Controller
     private function ventesParEvenement(Request $request, string $search): Builder
     {
         $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'organisateur_q' => ['nullable', 'string', 'max:120'],
             'date_debut' => ['nullable', 'date'],
             'date_fin' => ['nullable', 'date', 'after_or_equal:date_debut'],
         ]);
