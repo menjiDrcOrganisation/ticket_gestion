@@ -51,7 +51,7 @@
                         <div class="flex min-w-[250px] flex-wrap justify-end gap-2">
                             @can('gerer')
                                 @if($dm->statut === 'en_attente')
-                                    <a href="{{ route('evenements.create', ['nom' => $dm->nom_evenement]) }}" class="btn-primary btn-sm">Créer l'événement</a>
+                                    <a href="{{ route('evenements.create', ['nom' => $dm->nom_evenement, 'type_evenement' => $dm->type_evenement]) }}" class="btn-primary btn-sm">Créer l'événement</a>
                                     <form method="POST" action="{{ route('demandeEvenement.changeStatus', $dm) }}">@csrf<input type="hidden" name="statut" value="valide"><button class="btn-outline btn-sm">Valider</button></form>
                                 @endif
                                 @if($dm->statut !== 'ferme')

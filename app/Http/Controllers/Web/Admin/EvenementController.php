@@ -133,12 +133,18 @@ class EvenementController extends Controller
             ->when($request->filled('date_fin'), fn ($q) => $q->whereDate('date_debut', '<=', $request->query('date_fin')));
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
+        $typeEvenements = TypeEvenement::orderBy('nom_type')->get();
+        $typeEvenementName = trim((string) $request->query('type_evenement', ''));
+        $typeEvenement = $typeEvenements->first(fn (TypeEvenement $type) => mb_strtolower(trim($type->nom_type)) === mb_strtolower($typeEvenementName));
+
         return view('evenements.create', [
             'typeBillets' => TypeBillet::orderBy('nom_type')->get(),
-            'typeEvenements' => TypeEvenement::orderBy('nom_type')->get(),
+            'typeEvenements' => $typeEvenements,
             'organisateurs' => Organisateur::with('user:id,name,email')->get()->sortBy('user.name'),
+            'typeEvenementId' => $typeEvenement?->id,
+            'typeEvenementNom' => $typeEvenement ? '' : $typeEvenementName,
         ]);
     }
 

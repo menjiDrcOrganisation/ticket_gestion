@@ -13,10 +13,10 @@
             <div class="card-body grid gap-4 sm:grid-cols-2">
                 <x-bo.field name="nom_evenement" label="Nom de l'événement" class="sm:col-span-2" :value="request('nom')" required placeholder="Ex. : Concert live à Kinshasa"/>
                 <div>
-                    <x-bo.select name="type_evenement_id" label="Type d'événement" :options="$typeEvenements->pluck('nom_type', 'id')" placeholder="— Choisir —" x-model="typeId"/>
+                    <x-bo.select name="type_evenement_id" label="Type d'événement" :options="$typeEvenements->pluck('nom_type', 'id')" :value="$typeEvenementId" placeholder="— Choisir —" x-model="typeId"/>
                     <button type="button" class="mt-1.5 text-xs font-medium text-kimia-text" @click="typeId = ''; newType = !newType" x-text="newType ? 'Choisir un type existant' : '+ Nouveau type'"></button>
                 </div>
-                <div x-show="newType" x-cloak><x-bo.field name="type_evenement_nom" label="Nouveau type" placeholder="Ex. : Stand-up"/></div>
+                <div x-show="newType" x-cloak><x-bo.field name="type_evenement_nom" label="Nouveau type" :value="$typeEvenementNom" placeholder="Ex. : Stand-up"/></div>
                 <x-bo.field name="date_debut" type="date" label="Date de début" required :min="now()->toDateString()"/>
                 <x-bo.field name="date_fin" type="date" label="Date de fin" required/>
                 <x-bo.field name="heure_debut" type="time" label="Heure d'ouverture" required/>
@@ -138,8 +138,8 @@ function eventForm(mode) {
                 if (r.ok) this.lookup = await r.json();
             } catch (e) { /* la validation serveur reste la référence */ }
         },
-        typeId: @js((string) old('type_evenement_id', '')),
-        newType: @js((bool) old('type_evenement_nom')),
+        typeId: @js((string) old('type_evenement_id', $typeEvenementId ?? '')),
+        newType: @js((bool) old('type_evenement_nom', $typeEvenementNom !== '')),
         types: @js($typeBillets->map(fn ($t) => ['id' => $t->id, 'nom' => $t->nom_type])->values()).map(t => ({
             ...t, active: old.ids.includes(t.id), quantite: old.q[t.id] ?? '', prix: old.p[t.id] ?? '', devise: old.d[t.id] ?? 'CDF',
         })),
