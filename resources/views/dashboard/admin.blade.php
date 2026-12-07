@@ -142,7 +142,7 @@
             @if($d['alerts']['stockFaible']->isNotEmpty())
                 <div class="rounded-xl bg-warning-soft p-3 text-xs text-warning">
                     <div class="mb-1 font-semibold">Places presque épuisées</div>
-                    @foreach($d['alerts']['stockFaible'] as $s)<div>{{ $s->nom }} · {{ $s->nom_type }} : plus que {{ $s->nombre_billet }}</div>@endforeach
+                    @foreach($d['alerts']['stockFaible'] as $s)<div>{{ $s->nom }} · N° {{ $s->type_billet_id }} · {{ $s->nom_type }} : plus que {{ $s->nombre_billet }}</div>@endforeach
                 </div>
             @endif
         </div>

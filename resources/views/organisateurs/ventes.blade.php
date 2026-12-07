@@ -26,7 +26,7 @@
                     <td class="text-ink-muted">{{ $billets->firstItem() + $loop->index }}</td>
                     <td><div class="font-medium">{{ $b->nom_auteur }}</div><div class="text-xs text-ink-muted">{{ $b->numero }} @if($b->email)· {{ $b->email }}@endif</div><div class="font-mono text-[11px] text-ink-muted">{{ $b->code_billet }}</div></td>
                     <td><div class="max-w-[180px] truncate">{{ $b->evenement?->nom }}</div><div class="text-xs text-ink-muted">{{ $b->date_achat?->format('d/m/Y H:i') }}</div></td>
-                    <td>{{ $b->type_billet?->nom_type }}</td>
+                    <td>N° {{ $b->type_billet_id }} · {{ $b->type_billet?->nom_type }}</td>
                     <td><span class="font-semibold">{{ $b->entreesConsommees() }}</span><span class="text-ink-muted"> / {{ $b->quantite }} utilisées</span></td>
                     <td class="whitespace-nowrap text-right font-semibold">{{ $b->transaction?->montantFormate() ?? '—' }}</td>
                     <td><x-bo.status :value="$b->statut"/></td>

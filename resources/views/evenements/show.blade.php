@@ -57,11 +57,11 @@
             </div>
             <div class="overflow-x-auto">
                 <table class="table">
-                    <thead><tr><th>N°</th><th>Catégorie</th><th>Prix</th><th>Mises en vente</th><th>Vendues / réservées</th><th>Restantes</th></tr></thead>
+                    <thead><tr><th>N° catégorie</th><th>Catégorie</th><th>Prix</th><th>Mises en vente</th><th>Vendues / réservées</th><th>Restantes</th></tr></thead>
                     <tbody>
                     @foreach($evenement->tarifs as $t)
                         <tr>
-                            <td class="text-ink-muted">{{ $loop->iteration }}</td>
+                            <td class="font-mono text-ink-muted">{{ $t->type_billet_id }}</td>
                             <td class="font-semibold">{{ $t->typeBillet?->nom_type }} @unless($t->typeBillet?->actif)<span class="badge-muted ml-1">Révoquée</span>@endunless</td>
                             <td class="w-40">
                                 <div class="flex items-center gap-1.5">
@@ -81,7 +81,7 @@
                     <tr class="bg-surface-raised/40">
                         <td class="text-ink-muted">—</td>
                         <td><select name="nouveau[type_billet_id]" class="input min-w-[190px] py-1.5"><option value="">+ Ajouter une catégorie</option>
-                            @foreach($typeBillets->whereNotIn('id', $evenement->tarifs->pluck('type_billet_id')) as $tb)<option value="{{ $tb->id }}">{{ $tb->nom_type }}</option>@endforeach</select></td>
+                            @foreach($typeBillets->whereNotIn('id', $evenement->tarifs->pluck('type_billet_id')) as $tb)<option value="{{ $tb->id }}">N° {{ $tb->id }} · {{ $tb->nom_type }}</option>@endforeach</select></td>
                         <td><div class="flex gap-1.5"><input type="number" min="1" step="0.01" name="nouveau[prix_unitaire]" placeholder="Prix" class="input w-24 py-1.5">
                             <select name="nouveau[devise]" class="input w-20 py-1.5"><option>CDF</option><option>USD</option></select></div></td>
                         <td><input type="number" min="1" name="nouveau[quantite]" placeholder="Places" class="input w-28 py-1.5"></td>

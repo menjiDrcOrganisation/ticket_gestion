@@ -22,7 +22,7 @@
                     <p class="text-sm text-ink-muted">{{ ucfirst($e->date_debut?->translatedFormat('l j F Y')) }} · {{ substr((string) $e->heure_debut, 0, 5) }} · {{ $e->salle }}, {{ $e->adresse }}</p>
                     <div class="mt-3 flex flex-wrap gap-2">
                         @foreach($e->tarifs as $t)
-                            <span class="rounded-lg bg-surface-raised px-2.5 py-1 text-xs"><span class="font-semibold">{{ $t->typeBillet?->nom_type }}</span> @unless($t->typeBillet?->actif)<span class="badge-muted">Révoquée</span>@endunless · {{ $t->prixFormate() }} · <span class="{{ $t->nombre_billet ? '' : 'text-kimia-text' }}">{{ $t->nombre_billet ? $t->nombre_billet . ' restantes' : 'épuisé' }}</span></span>
+                            <span class="rounded-lg bg-surface-raised px-2.5 py-1 text-xs"><span class="mr-1 font-mono text-ink-muted">N° {{ $t->type_billet_id }}</span><span class="font-semibold">{{ $t->typeBillet?->nom_type }}</span> @unless($t->typeBillet?->actif)<span class="badge-muted">Révoquée</span>@endunless · {{ $t->prixFormate() }} · <span class="{{ $t->nombre_billet ? '' : 'text-kimia-text' }}">{{ $t->nombre_billet ? $t->nombre_billet . ' restantes' : 'épuisé' }}</span></span>
                         @endforeach
                     </div>
                     <p class="mt-2 text-xs text-ink-muted">Contrôleur : <span class="font-mono">{{ $e->scanneur?->user?->email ?? 'aucun' }}</span></p>

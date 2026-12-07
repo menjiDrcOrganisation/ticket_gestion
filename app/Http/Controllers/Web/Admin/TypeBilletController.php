@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Web\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\AuditTrail;
 use App\Http\Requests\TypeBillet\StoreTypeBilletRequest;
 use App\Http\Requests\TypeBillet\UpdateTypeBilletRequest;
+use App\Models\AuditLog;
 use App\Models\TypeBillet;
 use App\Services\TicketPdfService;
 use Illuminate\Http\Request;
@@ -25,11 +27,28 @@ class TypeBilletController extends Controller
             ->withCount('evenement_type_billet as evenements_count')
             ->when($search !== '', fn ($q) => $q->where('nom_type', 'like', "%{$search}%"))
             ->when($status !== '', fn ($q) => $q->where('actif', $status === 'actif'))
-            ->orderBy('nom_type')
+            ->orderBy('id')
             ->paginate($perPage)
             ->withQueryString();
 
-        return view('type_billets.index', compact('typeBillets', 'search', 'status', 'perPage'));
+        $creationHistory = AuditLog::with('user')
+            ->where('route_name', 'type_billet.store')
+            ->where('action', 'create')
+            ->where('status_code', '<', 400)
+            ->where(function ($query) {
+                $query->where('entity_type', class_basename(TypeBillet::class))
+                    ->orWhere(function ($legacyQuery) {
+                        $legacyQuery->whereNull('entity_type')
+                            ->whereNull('entity_id')
+                            ->whereNotNull('after_values->nom_type')
+                            ->where('after_values->nom_type', '!=', '');
+                    });
+            })
+            ->latest()
+            ->paginate(10, ['*'], 'historique_page')
+            ->withQueryString();
+
+        return view('type_billets.index', compact('typeBillets', 'creationHistory', 'search', 'status', 'perPage'));
     }
 
     /** Billet modèle (aperçu ou téléchargement) : rendu immédiat avec des données fictives, sans achat. */
@@ -47,6 +66,7 @@ class TypeBilletController extends Controller
     public function store(StoreTypeBilletRequest $request)
     {
         $typeBillet = TypeBillet::create($request->validated());
+        $request->route()->setParameter(AuditTrail::ENTITY_ATTRIBUTE, $typeBillet);
 
         if ($request->expectsJson()) {
             return response()->json(['message' => 'Catégorie créée.', 'data' => $typeBillet->only(['id', 'nom_type'])], 201);

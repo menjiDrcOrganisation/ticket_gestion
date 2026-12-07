@@ -148,7 +148,7 @@ class DashboardMetricsService
                     ->whereNull('evenements.deleted_at')
                     ->where('evenement_type_billets.nombre_billet', '>', 0)
                     ->whereRaw('evenement_type_billets.nombre_billet <= 0.1 * COALESCE(evenement_type_billets.quantite_initiale, evenement_type_billets.nombre_billet)')
-                    ->limit(5)->get(['evenements.nom', 'type_billets.nom_type', 'evenement_type_billets.nombre_billet']),
+                    ->limit(5)->get(['evenements.nom', 'type_billets.id as type_billet_id', 'type_billets.nom_type', 'evenement_type_billets.nombre_billet']),
             ],
         ];
     }

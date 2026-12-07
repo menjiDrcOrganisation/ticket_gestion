@@ -44,7 +44,7 @@
                     <td class="text-ink-muted">{{ $transactions->firstItem() + $loop->index }}</td>
                     <td><span class="font-mono text-xs font-semibold">{{ $t->reference }}</span><div class="text-xs text-ink-muted">{{ $t->created_at->format('d/m/Y H:i') }}</div></td>
                     <td><div class="max-w-[180px] truncate font-medium">{{ $t->nom_complet_client }}</div><div class="text-xs text-ink-muted">{{ $t->numero_telephone }}</div></td>
-                    <td><div class="max-w-[200px] truncate">{{ $t->evenement?->nom }}</div><div class="text-xs text-ink-muted">{{ $t->nombre_billet }} × {{ $t->typeBillet?->nom_type }}</div></td>
+                    <td><div class="max-w-[200px] truncate">{{ $t->evenement?->nom }}</div><div class="text-xs text-ink-muted">{{ $t->nombre_billet }} × N° {{ $t->type_billet_id }} · {{ $t->typeBillet?->nom_type }}</div></td>
                     <td class="whitespace-nowrap text-right font-semibold">{{ $t->montantFormate() }}</td>
                     <td class="text-xs"><div class="font-medium">{{ $t->methode_paiement }}</div><div class="text-ink-muted">{{ ucfirst((string) $t->gateway) }}</div></td>
                     <td><x-bo.status :value="$t->statut"/></td>

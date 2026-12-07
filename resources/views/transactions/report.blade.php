@@ -77,7 +77,7 @@
                         <td>{{ $transaction->reference }}</td>
                         <td>{{ $transaction->nom_complet_client ?: '—' }}<br>{{ $transaction->numero_telephone }}</td>
                         <td>{{ $transaction->evenement?->nom ?? '—' }}</td>
-                        <td>{{ $transaction->typeBillet?->nom_type ?? '—' }}</td>
+                        <td>{{ $transaction->type_billet_id ? 'N° '.$transaction->type_billet_id.' · ' : '' }}{{ $transaction->typeBillet?->nom_type ?? '—' }}</td>
                         <td class="amount">{{ $transaction->montantFormate() }}</td>
                         <td>{{ $transaction->methode_paiement ?? '—' }}<br>{{ ucfirst((string) $transaction->gateway) }}</td>
                         <td>{{ $transaction->statut?->label() ?? '—' }}</td>

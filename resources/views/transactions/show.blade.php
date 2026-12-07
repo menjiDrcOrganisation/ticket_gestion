@@ -37,7 +37,7 @@
                 <div><div class="label text-ink-muted">Client</div><div class="font-semibold">{{ $t->nom_complet_client }}</div><div>{{ $t->numero_telephone }}</div><div class="text-ink-muted">{{ $t->email_client ?? 'Pas d\'email' }}</div></div>
                 <div><div class="label text-ink-muted">Événement</div>
                     @if($t->evenement)<a href="{{ route('evenements.show', $t->evenement) }}" class="font-semibold hover:text-kimia-text">{{ $t->evenement->nom }}</a>@endif
-                    <div>{{ $t->nombre_billet }} × {{ $t->typeBillet?->nom_type }}</div><div class="text-ink-muted">Organisateur : {{ $t->evenement?->organisateur?->user?->name }}</div></div>
+                    <div>{{ $t->nombre_billet }} × N° {{ $t->type_billet_id }} · {{ $t->typeBillet?->nom_type }}</div><div class="text-ink-muted">Organisateur : {{ $t->evenement?->organisateur?->user?->name }}</div></div>
                 <div><div class="label text-ink-muted">Montant</div><div class="font-display text-2xl font-bold">{{ $t->montantFormate() }}</div><div class="text-ink-muted">{{ $t->nombre_billet }} × {{ $t->deviseEnum()->format($t->montant_unitaire) }}</div></div>
                 <div><div class="label text-ink-muted">Paiement</div><div class="font-semibold">{{ $t->methode_paiement }} via {{ ucfirst((string) $t->gateway) }}</div>
                     <div class="break-all text-xs text-ink-muted">Réf. fournisseur : {{ $t->provider_reference ?? '—' }}</div>

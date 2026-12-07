@@ -36,7 +36,7 @@
                     <div class="rounded-xl border p-4 transition" :class="t.active ? 'border-kimia-action/40 bg-kimia-soft/40' : 'border-line'">
                         <label class="flex cursor-pointer items-center gap-3">
                             <input type="checkbox" x-model="t.active" class="h-5 w-5 rounded border-line text-kimia-action focus:ring-kimia-action/30">
-                            <span class="font-display font-semibold" x-text="t.nom"></span>
+                            <span><span class="mr-2 font-mono text-xs text-ink-muted" x-text="`N° ${t.id}`"></span><span class="font-display font-semibold" x-text="t.nom"></span></span>
                         </label>
                         <div x-show="t.active" x-cloak class="mt-3 grid gap-3 sm:grid-cols-3">
                             <input type="hidden" name="ticket_type_id[]" :value="t.id" :disabled="!t.active">

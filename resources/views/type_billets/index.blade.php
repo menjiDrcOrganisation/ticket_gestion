@@ -26,11 +26,11 @@
         <x-bo.select name="statut" label="Statut" :options="['actif' => 'Active', 'revoque' => 'Révoquée']" :value="$status" placeholder="Tous" class="w-40"/>
     </x-bo.filters>
     <table class="table">
-        <thead><tr><th>N°</th><th>Catégorie</th><th>Statut</th><th>Utilisée dans</th><th>Créée le</th><th class="text-right">Actions</th></tr></thead>
+        <thead><tr><th>N° catégorie</th><th>Catégorie</th><th>Statut</th><th>Utilisée dans</th><th>Créée le</th><th class="text-right">Actions</th></tr></thead>
         <tbody>
         @forelse($typeBillets as $tb)
             <tr x-data>
-                <td class="text-ink-muted">{{ $typeBillets->firstItem() + $loop->index }}</td>
+                <td class="font-mono text-ink-muted">{{ $tb->id }}</td>
                 <td class="font-semibold">{{ $tb->nom_type }}</td>
                 <td>@if($tb->actif)<span class="badge-success">Active</span>@else<span class="badge-muted">Révoquée</span>@endif</td>
                 <td>{{ $tb->evenements_count }} événement(s)</td>
@@ -61,6 +61,32 @@
         </tbody>
     </table>
     {{ $typeBillets->links() }}
+</div>
+<div class="card mt-6">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Historique des créations</h2>
+            <p class="text-xs text-ink-muted">Catégories créées, date de l'opération et compte administrateur à l'origine.</p>
+        </div>
+    </div>
+    <div class="overflow-x-auto">
+        <table class="table">
+            <thead><tr><th>Date</th><th>N° catégorie</th><th>Catégorie créée</th><th>Créée par</th></tr></thead>
+            <tbody>
+            @forelse($creationHistory as $entry)
+                <tr>
+                    <td class="whitespace-nowrap text-ink-muted">{{ $entry->created_at?->format('d/m/Y H:i:s') }}</td>
+                    <td class="font-mono text-ink-muted">{{ $entry->entity_id ?? '—' }}</td>
+                    <td class="font-semibold">{{ $entry->after_values['nom_type'] ?? '—' }}</td>
+                    <td>{{ $entry->user?->name ?? 'Compte supprimé' }}</td>
+                </tr>
+            @empty
+                <tr><td colspan="4"><x-bo.empty title="Aucune création enregistrée" icon="clock"/></td></tr>
+            @endforelse
+            </tbody>
+        </table>
+    </div>
+    {{ $creationHistory->links() }}
 </div>
 <x-bo.modal name="create" title="Nouvelle catégorie">
     <form method="POST" action="{{ route('type_billet.store') }}" class="space-y-4">@csrf

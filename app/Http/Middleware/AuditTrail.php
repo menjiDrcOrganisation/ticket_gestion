@@ -13,6 +13,8 @@ use Throwable;
 
 class AuditTrail
 {
+    public const ENTITY_ATTRIBUTE = 'audit_entity';
+
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
@@ -25,6 +27,13 @@ class AuditTrail
 
         try {
             $response = $next($request);
+
+            $auditedEntity = $request->route()?->parameter(self::ENTITY_ATTRIBUTE);
+            if ($auditedEntity instanceof Model) {
+                $entityType = class_basename($auditedEntity);
+                $entityId = (int) $auditedEntity->getKey();
+                $beforeValues = null;
+            }
 
             $this->writeAudit(
                 $request,
