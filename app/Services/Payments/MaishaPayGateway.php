@@ -133,6 +133,20 @@ class MaishaPayGateway implements PaymentGateway
         return $this->hmacIsValid($request, $this->config['callback_secret'] ?? null);
     }
 
+    public function missingConfiguration(): array
+    {
+        $suffixe = (string) ($this->config['mode'] ?? '1') === '0' ? 'TEST' : 'PROD';
+
+        return array_filter([
+            'MOBILE_MONEY_URL' => empty($this->config['url']) ? "URL d'initiation MaishaPay" : null,
+            "MAISHAPAY_PUBLIC_KEY_{$suffixe}" => empty($this->config['public_key']) ? 'Clé publique MaishaPay' : null,
+            "MAISHAPAY_SECRET_KEY_{$suffixe}" => empty($this->config['secret_key']) ? 'Clé secrète MaishaPay' : null,
+            'verification' => empty($this->config['verify_url']) && empty($this->config['callback_secret'])
+                ? 'URL de vérification (MOBILE_MONEY_VERIFY_URL) ou secret de callback (MOBILE_MONEY_CALLBACK_SECRET)'
+                : null,
+        ]);
+    }
+
     /** Jamais de clés API dans les journaux. */
     private function safe(array $data): array
     {

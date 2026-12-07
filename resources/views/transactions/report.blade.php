@@ -61,6 +61,21 @@
         @endforeach
     </div>
 
+    @if($parPasserelle)
+        <h2>Encaissements par agrégateur</h2>
+        <p class="muted">À rapprocher du relevé de chaque compte marchand : les montants ne s'additionnent pas entre agrégateurs.</p>
+        <div class="summary">
+            @foreach($parPasserelle as $passerelle => $devises)
+                <section>
+                    <h2>{{ \App\Services\Payments\PaymentGatewayManager::label($passerelle) }}</h2>
+                    @foreach($devises as $devise => $t)
+                        <p>{{ $devise }} : <strong>{{ \App\Enums\Devise::tryFrom($devise)?->format($t['total']) ?? $t['total'] }}</strong> · {{ $t['n'] }} commande(s) payée(s)</p>
+                    @endforeach
+                </section>
+            @endforeach
+        </div>
+    @endif
+
     <div class="table-wrap">
         <table>
             <thead>

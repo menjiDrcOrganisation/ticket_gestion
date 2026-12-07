@@ -125,6 +125,31 @@ class Transaction extends Model
         };
     }
 
+    /**
+     * Encaissements payés ventilés par agrégateur puis par devise : chaque agrégateur verse sur son propre
+     * compte marchand, les montants ne doivent jamais être additionnés entre FlexPay et MaishaPay.
+     *
+     * @return array<string, array<string, array{total: float, n: int}>> [gateway => [devise => …]]
+     */
+    public static function encaissementsParPasserelle(?\Illuminate\Database\Eloquent\Builder $query = null): array
+    {
+        $lignes = (clone ($query ?? self::query()))
+            ->whereIn('statut', TransactionStatut::paidValues())
+            ->setEagerLoads([])
+            ->reorder()
+            ->groupBy('gateway', 'devise')
+            ->selectRaw('gateway, devise, SUM(montant) as total, COUNT(*) as n')
+            ->get();
+
+        $resultat = [];
+        foreach ($lignes as $ligne) {
+            $resultat[$ligne->gateway ?: 'inconnue'][$ligne->devise] = ['total' => (float) $ligne->total, 'n' => (int) $ligne->n];
+        }
+        ksort($resultat);
+
+        return $resultat;
+    }
+
     public function isPaid(): bool
     {
         return $this->statut?->isPaid() ?? false;

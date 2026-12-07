@@ -50,6 +50,7 @@
                 <h3 class="nav-section">Administration</h3>
                 <x-bo.nav-link route="admin.organisateurs.index" match="admin.organisateurs.*" icon="user-group">Organisateurs</x-bo.nav-link>
                 <x-bo.nav-link route="user.index" icon="users">Comptes</x-bo.nav-link>
+                <x-bo.nav-link route="admin.paiement.index" icon="credit-card">Paiement</x-bo.nav-link>
                 @can('view-audit-logs')
                     <x-bo.nav-link route="admin.audit.index" icon="shield-check">Journal d'audit</x-bo.nav-link>
                 @endcan

@@ -59,4 +59,9 @@ class FakeGateway implements PaymentGateway
     {
         return null;
     }
+
+    public function missingConfiguration(): array
+    {
+        return [];
+    }
 }
