@@ -61,9 +61,9 @@
 @endif
 
 <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-    <x-bo.stat accent label="Chiffre d'affaires CDF" :value="Devise::CDF->format($k['caCDF'])" icon="banknotes" :trend="$k['caCDFVariation']" hint="vs période précédente"/>
-    <x-bo.stat label="Chiffre d'affaires USD" :value="Devise::USD->format($k['caUSD'])" icon="currency-dollar" :trend="$k['caUSDVariation']" hint="vs période précédente"/>
-    <x-bo.stat label="Billets vendus" :value="number_format($k['billetsVendus'], 0, ',', ' ')" icon="ticket" :trend="$k['billetsVariation']" :hint="$k['commandesPayees'] . ' commandes payées'"/>
+    <x-bo.stat accent label="Chiffre d'affaires CDF" :value="Devise::CDF->format($k['caCDF'])" icon="banknotes" :trend="$k['caCDFVariation']" :trend-unavailable="$k['caCDFVariation'] === null ? 'Variation non calculable : base précédente nulle' : null" hint="vs période précédente"/>
+    <x-bo.stat label="Chiffre d'affaires USD" :value="Devise::USD->format($k['caUSD'])" icon="currency-dollar" :trend="$k['caUSDVariation']" :trend-unavailable="$k['caUSDVariation'] === null ? 'Variation non calculable : base précédente nulle' : null" hint="vs période précédente"/>
+    <x-bo.stat label="Billets vendus" :value="number_format($k['billetsVendus'], 0, ',', ' ')" icon="ticket" :trend="$k['billetsVariation']" :trend-unavailable="$k['billetsVariation'] === null ? 'Variation non calculable : base précédente nulle' : null" :hint="$k['commandesPayees'] . ' commandes payées'"/>
     <x-bo.stat label="Événements ouverts" :value="$k['evenementsOuverts']" icon="calendar-days" :hint="$k['evenementsSuspendus'] . ' suspendu(s)'"/>
 </div>
 

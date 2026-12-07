@@ -102,7 +102,10 @@
                     <input type="checkbox" name="publier" value="1" @checked(old('publier', '1') === '1') class="mt-0.5 h-5 w-5 rounded border-line text-kimia-action focus:ring-kimia-action/30">
                     <span class="text-sm"><span class="font-semibold">Ouvrir la vente immédiatement</span><br><span class="text-ink-muted">Sinon l'événement reste en brouillon, invisible sur le site.</span></span>
                 </label>
-                <button class="btn-primary w-full py-3"><x-heroicon-o-check class="h-5 w-5"/> Créer l'événement</button>
+                <button type="submit" name="enregistrer_comme" value="brouillon" class="btn-outline w-full py-3">
+                    <x-heroicon-o-document-text class="h-5 w-5"/> Enregistrer comme brouillon
+                </button>
+                <button type="submit" class="btn-primary w-full py-3"><x-heroicon-o-check class="h-5 w-5"/> Créer l'événement</button>
                 <p class="text-center text-xs text-ink-muted">Un compte contrôleur dédié est créé pour le scan à l'entrée.</p>
             </div>
         </section>

@@ -151,7 +151,13 @@ class EvenementController extends Controller
 
     public function store(StoreEvenementRequest $request, EvenementCreationService $service, EvenementMailService $mails, NotificationDispatchService $notifications): RedirectResponse
     {
-        $creation = $service->create($request->validated(), true);
+        $validated = $request->validated();
+        $saveAsDraft = ($validated['enregistrer_comme'] ?? null) === 'brouillon';
+        if ($saveAsDraft) {
+            $validated['publier'] = false;
+        }
+
+        $creation = $service->create($validated, true);
         $evenement = $creation['evenement']->load('organisateur.user');
 
         $identifiantsScanneur = ['email' => $creation['scanneur_email'], 'mot_de_passe' => $creation['scanneur_code']];
@@ -167,9 +173,11 @@ class EvenementController extends Controller
             sprintf("Bonjour %s,\n\nL’événement « %s » vient d’être créé sur la plateforme.", $evenement->organisateur?->user?->name ?? '', $evenement->nom),
             'event_created', 'event-created-'.$evenement->id);
 
-        $message = $creation['organisateur_existant']
-            ? 'Événement créé et rattaché au compte organisateur existant.'
-            : 'Événement créé avec un nouveau compte organisateur.';
+        $message = $saveAsDraft
+            ? 'Événement enregistré comme brouillon. Il reste invisible sur le site jusqu’à sa publication.'
+            : ($creation['organisateur_existant']
+                ? 'Événement créé et rattaché au compte organisateur existant.'
+                : 'Événement créé avec un nouveau compte organisateur.');
 
         return redirect()->route('evenements.show', $evenement)
             ->with('scanneur_credentials', $identifiantsScanneur)

@@ -36,11 +36,11 @@ class DashboardMetricsService
         $revenue = $paidQuery()->whereBetween('paid_at', [$start, $now])
             ->groupBy('devise')->selectRaw('devise, SUM(montant) as total, SUM(nombre_billet) as billets, COUNT(*) as commandes')
             ->get()->keyBy('devise');
-        $previousRevenue = $paidQuery()->whereBetween('paid_at', [$previousStart, $start])
+        $previousRevenue = $paidQuery()->where('paid_at', '>=', $previousStart)->where('paid_at', '<', $start)
             ->groupBy('devise')->selectRaw('devise, SUM(montant) as total')->pluck('total', 'devise');
 
         $billetsVendus = (int) $revenue->sum('billets');
-        $billetsPrecedents = (int) $paidQuery()->whereBetween('paid_at', [$previousStart, $start])->sum('nombre_billet');
+        $billetsPrecedents = (int) $paidQuery()->where('paid_at', '>=', $previousStart)->where('paid_at', '<', $start)->sum('nombre_billet');
 
         $today = $paidQuery()->where('paid_at', '>=', $now->startOfDay());
 

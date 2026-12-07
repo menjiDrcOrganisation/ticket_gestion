@@ -40,11 +40,7 @@
 
                 <h3 class="nav-section">Billetterie</h3>
                 <x-bo.nav-link route="evenements.index" match="evenements.*" icon="calendar-days">Événements</x-bo.nav-link>
-                <x-bo.nav-link route="type_billet.index" match="type_billet.*" icon="ticket">Catégories de billets</x-bo.nav-link>
-                <x-bo.nav-link route="typeEvenement.index" match="typeEvenement.*" icon="tag">Types d'événement</x-bo.nav-link>
-                @if($user->isAdmin())
-                    <x-bo.nav-link route="scanneur.showScanner" match="scanneur.*" icon="qr-code">Contrôle d'accès</x-bo.nav-link>
-                @endif
+                <x-bo.nav-link route="referentiels.index" :match="['referentiels.*', 'type_billet.*', 'typeEvenement.*']" icon="squares-2x2">Référentiels</x-bo.nav-link>
 
                 <h3 class="nav-section">Opérations</h3>
                 <x-bo.nav-link route="demandeEvenement.index" match="demandeEvenement.*" icon="inbox-arrow-down">Demandes d'événement</x-bo.nav-link>

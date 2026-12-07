@@ -61,6 +61,7 @@ class StoreEvenementRequest extends FormRequest
             'a_propos' => 'required|string|max:5000',
             'photo_affiche' => ['required', new FichierTeleverse('affiche')],
             'publier' => 'nullable|boolean',
+            'enregistrer_comme' => ['nullable', Rule::in(['brouillon'])],
         ];
     }
 
