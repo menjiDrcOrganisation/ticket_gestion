@@ -56,6 +56,8 @@ return [
             'public_key' => env('MOBILE_MONEY_GATEWAY_MODE', '1') === '0' ? env('MAISHAPAY_PUBLIC_KEY_TEST') : env('MAISHAPAY_PUBLIC_KEY_PROD'),
             'secret_key' => env('MOBILE_MONEY_GATEWAY_MODE', '1') === '0' ? env('MAISHAPAY_SECRET_KEY_TEST') : env('MAISHAPAY_SECRET_KEY_PROD'),
             'callback_secret' => env('MOBILE_MONEY_CALLBACK_SECRET'),
+            // Secondes d'attente à l'initiation : rester sous le délai du proxy du site public (30 s).
+            'timeout' => (int) env('MAISHAPAY_TIMEOUT', 15),
         ],
 
         'flexpay' => [

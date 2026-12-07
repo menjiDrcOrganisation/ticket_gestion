@@ -153,7 +153,7 @@ class Transaction extends Model
     public function enControle(): bool
     {
         return $this->statut === TransactionStatut::ECHOUE
-            && $this->events()->whereIn('type', ['amount_mismatch', 'currency_mismatch'])->exists();
+            && $this->events()->whereIn('type', ['amount_mismatch', 'currency_mismatch', 'amount_missing'])->exists();
     }
 
     public function hasReservedStock(): bool

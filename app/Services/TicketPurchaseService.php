@@ -433,6 +433,18 @@ class TicketPurchaseService
             return $transaction;
         }
 
+        // Un succès sans montant ni devise ne prouve rien (le callback MaishaPay n'en contient pas) :
+        // pas de billet sans contrôle, sauf en local assoupli pour pouvoir tester le circuit.
+        if ($verification->amount === null || $verification->currency === null) {
+            if (! $this->relaxedLocal()) {
+                return $this->mettreEnControle($transaction, 'amount_missing', 'Montant ou devise non confirmés par le fournisseur : contrôle manuel requis', [
+                    'montant_recu' => $verification->amount,
+                    'devise_recue' => $verification->currency,
+                ]);
+            }
+            $transaction->log('amount_unverified', 'Montant non vérifié (mode local assoupli uniquement)');
+        }
+
         if ($verification->amount !== null && abs($verification->amount - (float) $transaction->montant) > 0.01) {
             return $this->mettreEnControle($transaction, 'amount_mismatch', 'Montant payé incohérent : contrôle manuel requis', [
                 'attendu' => (float) $transaction->montant,
