@@ -14,7 +14,11 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Payments\PaymentGatewayManager;
 use App\Services\Payments\PaymentVerification;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -45,16 +49,59 @@ class TicketPurchaseService
         $quantite = (int) $data['nombre_reel'];
         $gatewayName = $data['passerelle'] ?? $this->gateways->defaultName();
 
+        $cle = $data['idempotency_key'] ?? null;
+
+        if ($cle && $existante = Transaction::where('idempotency_key', $cle)->first()) {
+            return $this->rejouer($existante, $data);
+        }
+
         if (! in_array($gatewayName, $this->gateways->enabled(), true)) {
             throw new PurchaseException("Ce moyen de paiement n'est pas disponible actuellement.", 422, 'gateway_disabled');
         }
 
-        return DB::transaction(function () use ($data, $quantite, $gatewayName) {
+        try {
+            return $this->creerCommande($data, $quantite, $gatewayName, $cle);
+        } catch (UniqueConstraintViolationException $e) {
+            // Deux requêtes simultanées avec la même clé : la contrainte UNIQUE a départagé, la seconde est annulée.
+            $existante = $cle ? Transaction::where('idempotency_key', $cle)->first() : null;
+            if (! $existante) {
+                throw $e;
+            }
+
+            return $this->rejouer($existante, $data);
+        }
+    }
+
+    /** Une même clé d'idempotence renvoie la même commande, à condition que la demande soit identique. */
+    private function rejouer(Transaction $existante, array $data): Transaction
+    {
+        $identique = (int) $existante->evenement_id === (int) $data['id_evenement']
+            && (int) $existante->type_billet_id === (int) $data['type_billet']
+            && (int) $existante->nombre_billet === (int) $data['nombre_reel']
+            && (string) $existante->numero_telephone === (string) $data['numero_client']
+            && strtoupper((string) $existante->devise) === strtoupper((string) $data['devise'])
+            && strtoupper((string) $existante->methode_paiement) === strtoupper((string) $data['service']);
+
+        if (! $identique) {
+            throw new PurchaseException('Cette clé d\'idempotence a déjà servi pour une autre commande.', 422, 'idempotency_conflict');
+        }
+
+        return $existante;
+    }
+
+    private function creerCommande(array $data, int $quantite, string $gatewayName, ?string $cle): Transaction
+    {
+        return DB::transaction(function () use ($data, $quantite, $gatewayName, $cle) {
             /** @var Evenement|null $evenement */
             $evenement = Evenement::lockForUpdate()->find($data['id_evenement']);
 
             if (! $evenement) {
                 throw new PurchaseException('Événement introuvable.', 404, 'event_not_found');
+            }
+
+            // Sous le verrou de l'événement : une requête concurrente avec la même clé a pu passer avant nous.
+            if ($cle && $existante = Transaction::where('idempotency_key', $cle)->first()) {
+                return $this->rejouer($existante, $data);
             }
             if (! $evenement->canSell()) {
                 throw new PurchaseException(
@@ -89,6 +136,7 @@ class TicketPurchaseService
 
             $transaction = Transaction::create([
                 'reference' => $this->generateReference(),
+                'idempotency_key' => $cle,
                 'montant' => $total,
                 'montant_unitaire' => $unitaire,
                 'nombre_billet' => $quantite,
@@ -122,7 +170,16 @@ class TicketPurchaseService
     /** @return array{status:int, body:array} */
     public function demarrerPaiement(string $reference): array
     {
-        $transaction = DB::transaction(function () use ($reference) {
+        // Relance d'un paiement déjà envoyé : autorisée uniquement si le fournisseur confirme l'échec de la
+        // tentative précédente (sinon le client pourrait être débité deux fois). Vérifié hors verrou (appel HTTP).
+        $avant = Transaction::where('reference', $reference)->first();
+        $relanceDepuis = null;
+        if ($avant && $avant->statut === TransactionStatut::PAIEMENT_EN_COURS && $avant->payment_started_at?->lte(now()->subMinutes(2))) {
+            $this->exigerEchecTentativePrecedente($avant);
+            $relanceDepuis = $avant->payment_started_at;
+        }
+
+        $transaction = DB::transaction(function () use ($reference, $relanceDepuis) {
             $tx = Transaction::where('reference', $reference)->lockForUpdate()->first();
 
             if (! $tx) {
@@ -134,7 +191,12 @@ class TicketPurchaseService
             if (! $tx->statut->isPending() && $tx->statut !== TransactionStatut::ECHOUE) {
                 throw new PurchaseException('Cette commande n\'est plus payable. Recommence ton achat.', 422, 'not_payable');
             }
-            if ($tx->statut === TransactionStatut::PAIEMENT_EN_COURS && $tx->payment_started_at?->gt(now()->subMinutes(2))) {
+            if ($tx->enControle()) {
+                throw new PurchaseException('Un paiement a été reçu pour cette commande et est en cours de contrôle. Contacte le support, ne repaie pas.', 409, 'under_review');
+            }
+            // Paiement en cours non vérifié, ou relancé entre-temps par une requête concurrente.
+            if ($tx->statut === TransactionStatut::PAIEMENT_EN_COURS
+                && (! $relanceDepuis || ! $tx->payment_started_at?->equalTo($relanceDepuis))) {
                 throw new PurchaseException('Un paiement est déjà en cours. Valide-le sur ton téléphone.', 409, 'active_payment');
             }
             if ($tx->expires_at?->isPast()) {
@@ -188,6 +250,39 @@ class TicketPurchaseService
         ]];
     }
 
+    /**
+     * Lève une exception sauf si le fournisseur confirme que la tentative en cours a échoué.
+     * Payée → la commande est confirmée ; en attente ou fournisseur injoignable → pas de relance.
+     */
+    private function exigerEchecTentativePrecedente(Transaction $tx): void
+    {
+        $gateway = $this->gateways->driver($tx->gateway);
+        $enCours = new PurchaseException(
+            'Un paiement est déjà en cours pour cette commande. Valide-le ou refuse-le sur ton téléphone, puis réessaie dans quelques minutes.',
+            409,
+            'active_payment'
+        );
+
+        if (! $gateway->canVerify()) {
+            throw $enCours;
+        }
+
+        $verification = $gateway->verify($tx);
+
+        if ($verification->isSuccess()) {
+            if ($this->reconcile($tx, 'relance')->isPaid()) {
+                throw new PurchaseException('Cette commande est déjà payée.', 409, 'already_paid');
+            }
+            throw $enCours;
+        }
+
+        if (! $verification->isFailed()) {
+            throw $enCours;
+        }
+
+        $tx->log('previous_attempt_failed', 'Tentative précédente confirmée en échec par le fournisseur : relance autorisée');
+    }
+
     // ------------------------------------------------------------------ 3. Callback
 
     /** @return array{status:int, body:array} */
@@ -231,13 +326,19 @@ class TicketPurchaseService
             return ['status' => 401, 'body' => ['status' => false, 'message' => 'Signature invalide.']];
         }
 
+        // Notification rejouée (le fournisseur réessaie) ou tardive : accusé de réception sans aucun traitement.
+        if ($transaction->isPaid() || $transaction->enControle()
+            || in_array($transaction->statut, [TransactionStatut::REMBOURSE, TransactionStatut::ANNULE], true)) {
+            $transaction->log('callback_ignored', 'Callback ignoré : commande déjà traitée ('.$transaction->statut->label().')', [
+                'statut_annonce' => $gateway->callbackStatus($payload),
+            ]);
+
+            return ['status' => 200, 'body' => ['status' => true, 'message' => 'Transaction déjà traitée.']];
+        }
+
         $transaction->log('callback_received', 'Callback reçu ('.$gateway->callbackStatus($payload).')', [
             'signature' => $authentic === null ? 'non configurée' : 'valide',
         ]);
-
-        if ($transaction->isPaid()) {
-            return ['status' => 200, 'body' => ['status' => true, 'message' => 'Transaction déjà traitée.']];
-        }
 
         $transaction->update([
             'callback_payload' => $this->sanitizePayload($payload),
@@ -279,6 +380,33 @@ class TicketPurchaseService
      */
     public function reconcile(Transaction $transaction, string $source = 'manual', ?PaymentVerification $fallback = null): Transaction
     {
+        // Un seul traitement à la fois par commande (callback, planificateur, page de confirmation, admin).
+        // Le callback attend son tour : il peut porter la seule information disponible (callback signé sans API).
+        $verrou = $this->verrouPaiement($transaction);
+        $attente = in_array($source, ['callback', 'relance'], true) ? (int) config('kimia.payments.lock_wait', 10) : 0;
+
+        try {
+            $verrou->block($attente);
+        } catch (LockTimeoutException) {
+            return $transaction->fresh();
+        }
+
+        try {
+            return $this->appliquerEtatFournisseur($transaction->fresh(), $source, $fallback);
+        } finally {
+            $verrou->release();
+        }
+    }
+
+    /** Verrou distribué (store de cache partagé) propre à une commande. */
+    private function verrouPaiement(Transaction $transaction): Lock
+    {
+        return Cache::lock('paiement:traitement:'.$transaction->id, 90);
+    }
+
+    /** À n'appeler que sous verrouPaiement(). */
+    private function appliquerEtatFournisseur(Transaction $transaction, string $source, ?PaymentVerification $fallback = null): Transaction
+    {
         if ($transaction->isPaid() || $transaction->statut === TransactionStatut::REMBOURSE) {
             return $transaction;
         }
@@ -306,26 +434,41 @@ class TicketPurchaseService
         }
 
         if ($verification->amount !== null && abs($verification->amount - (float) $transaction->montant) > 0.01) {
-            $transaction->update(['statut' => TransactionStatut::ECHOUE, 'failed_at' => now()]);
-            $transaction->log('amount_mismatch', 'Montant payé incohérent : contrôle manuel requis', [
+            return $this->mettreEnControle($transaction, 'amount_mismatch', 'Montant payé incohérent : contrôle manuel requis', [
                 'attendu' => (float) $transaction->montant,
                 'recu' => $verification->amount,
             ]);
-
-            return $transaction->fresh();
         }
 
         if ($verification->currency !== null && $verification->currency !== strtoupper((string) $transaction->devise)) {
-            $transaction->update(['statut' => TransactionStatut::ECHOUE, 'failed_at' => now()]);
-            $transaction->log('currency_mismatch', 'Devise payée incohérente : contrôle manuel requis', [
+            return $this->mettreEnControle($transaction, 'currency_mismatch', 'Devise payée incohérente : contrôle manuel requis', [
                 'attendue' => $transaction->devise,
                 'recue' => $verification->currency,
             ]);
-
-            return $transaction->fresh();
         }
 
         return $this->confirmer($transaction, $verification->providerReference);
+    }
+
+    /** Paiement incohérent : bloqué pour arbitrage, une seule fois, sans jamais écraser une commande payée. */
+    private function mettreEnControle(Transaction $transaction, string $type, string $message, array $data): Transaction
+    {
+        DB::transaction(function () use ($transaction, $type, $message, $data) {
+            $tx = Transaction::lockForUpdate()->find($transaction->id);
+            if (! $tx || $tx->isPaid() || $tx->enControle() || ! in_array($tx->statut, $this->statutsEnAttente(), true)) {
+                return;
+            }
+            $tx->update(['statut' => TransactionStatut::ECHOUE, 'failed_at' => now()]);
+            $tx->log($type, $message, $data);
+        });
+
+        return $transaction->fresh();
+    }
+
+    /** Statuts qu'une réponse fournisseur peut encore faire évoluer (jamais un statut final). */
+    private function statutsEnAttente(): array
+    {
+        return [TransactionStatut::EN_ATTENTE, TransactionStatut::PAIEMENT_EN_COURS, TransactionStatut::ECHOUE];
     }
 
     // ------------------------------------------------------------------ 4. Confirmation & billet
@@ -392,7 +535,7 @@ class TicketPurchaseService
         }
 
         if ($billetCree) {
-            $this->envoyerBillet($transaction);
+            $this->envoyerBillet($transaction, automatique: true);
             $this->notifierAchat($transaction);
         }
 
@@ -433,12 +576,15 @@ class TicketPurchaseService
     {
         try {
             $this->pdf->generateForTransaction($transaction);
-            $transaction->update(['statut' => TransactionStatut::PAYE]);
+            // Mise à jour conditionnelle : un remboursement concurrent n'est jamais écrasé.
+            Transaction::whereKey($transaction->id)->where('statut', TransactionStatut::PAYE_SANS_BILLET->value)
+                ->update(['statut' => TransactionStatut::PAYE->value]);
             $transaction->log('ticket_generated', 'Billet PDF généré');
 
             return true;
         } catch (Throwable $e) {
-            $transaction->update(['statut' => TransactionStatut::PAYE_SANS_BILLET]);
+            Transaction::whereKey($transaction->id)->where('statut', TransactionStatut::PAYE->value)
+                ->update(['statut' => TransactionStatut::PAYE_SANS_BILLET->value]);
             $transaction->log('ticket_generation_failed', 'Échec de génération du PDF : nouvelle tentative programmée', ['error' => Str::limit($e->getMessage(), 200)]);
             Log::error('Génération billet en échec', ['reference' => $transaction->reference, 'error' => $e->getMessage()]);
             RegenerateTicketPdfJob::dispatch($transaction->id)->delay(now()->addMinute());
@@ -447,7 +593,11 @@ class TicketPurchaseService
         }
     }
 
-    public function envoyerBillet(Transaction $transaction, ?string $email = null): bool
+    /**
+     * @param  bool  $automatique  envoi déclenché par la confirmation du paiement : jamais deux fois.
+     *                             Les renvois demandés par le client ou l'admin passent avec false.
+     */
+    public function envoyerBillet(Transaction $transaction, ?string $email = null, bool $automatique = false): bool
     {
         if ($email) {
             $transaction->update(['email_client' => $email]);
@@ -458,7 +608,7 @@ class TicketPurchaseService
             return false;
         }
 
-        SendTicketEmailJob::dispatch($transaction->id);
+        SendTicketEmailJob::dispatch($transaction->id, $automatique);
 
         return true;
     }
@@ -469,11 +619,14 @@ class TicketPurchaseService
     {
         DB::transaction(function () use ($transaction, $raison) {
             $tx = Transaction::lockForUpdate()->find($transaction->id);
-            if (! $tx || $tx->isPaid()) {
+            // Notification tardive ou rejouée : un statut final (payé, expiré, annulé, remboursé) ne régresse jamais.
+            if (! $tx || $tx->isPaid() || $tx->enControle() || ! in_array($tx->statut, $this->statutsEnAttente(), true)) {
                 return;
             }
-            $tx->update(['statut' => TransactionStatut::ECHOUE, 'failed_at' => now()]);
-            $tx->log('failed', $raison);
+            if ($tx->statut !== TransactionStatut::ECHOUE || $tx->hasReservedStock()) {
+                $tx->update(['statut' => TransactionStatut::ECHOUE, 'failed_at' => $tx->failed_at ?? now()]);
+                $tx->log('failed', $raison);
+            }
             $this->libererStock($tx, 'échec du paiement');
         });
 
@@ -507,25 +660,36 @@ class TicketPurchaseService
             ->where('expires_at', '<', now()->subMinutes($graceMinutes))
             ->orderBy('id')
             ->each(function (Transaction $tx) use (&$count) {
-                if ($tx->statut === TransactionStatut::PAIEMENT_EN_COURS) {
-                    $tx = $this->reconcile($tx, 'expiration');
-                    if ($tx->isPaid()) {
-                        return;
-                    }
+                // Même verrou que le callback : on n'expire pas une commande en cours de confirmation.
+                $verrou = $this->verrouPaiement($tx);
+                if (! $verrou->get()) {
+                    return; // traitée au prochain passage
                 }
 
-                DB::transaction(function () use ($tx) {
-                    $locked = Transaction::lockForUpdate()->find($tx->id);
-                    if ($locked->isPaid()) {
-                        return;
+                try {
+                    $tx = $tx->fresh();
+                    if ($tx->statut === TransactionStatut::PAIEMENT_EN_COURS) {
+                        $tx = $this->appliquerEtatFournisseur($tx, 'expiration');
                     }
-                    if ($locked->statut !== TransactionStatut::ECHOUE) {
-                        $locked->update(['statut' => TransactionStatut::EXPIRE]);
-                        $locked->log('expired', 'Commande expirée sans paiement confirmé');
-                    }
-                    $this->libererStock($locked, 'réservation expirée');
-                });
-                $count++;
+
+                    $expiree = DB::transaction(function () use ($tx) {
+                        $locked = Transaction::lockForUpdate()->find($tx->id);
+                        if ($locked->isPaid() || $locked->enControle() || ! $locked->hasReservedStock()) {
+                            return false;
+                        }
+                        if ($locked->statut !== TransactionStatut::ECHOUE) {
+                            $locked->update(['statut' => TransactionStatut::EXPIRE]);
+                            $locked->log('expired', 'Commande expirée sans paiement confirmé');
+                        }
+                        $this->libererStock($locked, 'réservation expirée');
+
+                        return true;
+                    });
+                } finally {
+                    $verrou->release();
+                }
+
+                $count += $expiree ? 1 : 0;
             });
 
         return $count;

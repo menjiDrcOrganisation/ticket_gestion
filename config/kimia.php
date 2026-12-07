@@ -40,6 +40,9 @@ return [
         // Passerelle par défaut : maishapay | flexpay | fake (fake = local/tests uniquement)
         'default' => env('PAYMENT_GATEWAY', 'maishapay'),
 
+        // Secondes qu'un callback attend si la même commande est déjà en cours de traitement (cron, autre callback).
+        'lock_wait' => (int) env('PAYMENT_LOCK_WAIT', 10),
+
         // URL publique de base pour les callbacks (si l'app est derrière un tunnel/proxy)
         'callback_base_url' => env('PAYMENT_CALLBACK_BASE_URL', env('MOBILE_MONEY_CALLBACK_BASE_URL')),
 

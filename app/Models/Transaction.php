@@ -15,6 +15,7 @@ class Transaction extends Model
 
     protected $fillable = [
         'reference',
+        'idempotency_key',
         'montant',
         'montant_unitaire',
         'nombre_billet',
@@ -143,6 +144,16 @@ class Transaction extends Model
     public function isPaid(): bool
     {
         return $this->statut?->isPaid() ?? false;
+    }
+
+    /**
+     * Paiement reçu mais incohérent (montant ou devise) : la commande attend un arbitrage manuel.
+     * Le client ne doit pas pouvoir repayer, sinon il serait débité deux fois.
+     */
+    public function enControle(): bool
+    {
+        return $this->statut === TransactionStatut::ECHOUE
+            && $this->events()->whereIn('type', ['amount_mismatch', 'currency_mismatch'])->exists();
     }
 
     public function hasReservedStock(): bool
