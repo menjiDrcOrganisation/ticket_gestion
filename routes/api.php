@@ -24,7 +24,6 @@ Route::prefix('v1')->group(function () {
 
     // Ancien achat direct : désactivé, remplacé par le processus transactions (initier → valider → callback).
     Route::post('/billet/achatBillet', [BilletController::class, 'achatbillet'])->middleware('throttle:paiement')->name('billet.achatbillet');
-    
 
     Route::prefix('transactions')->name('transactions.')->group(function () {
         Route::get('/passerelles', [TransactionController::class, 'passerelles'])->name('passerelles');
