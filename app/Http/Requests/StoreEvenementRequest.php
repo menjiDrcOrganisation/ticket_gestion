@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Rules\FichierTeleverse;
+use App\Rules\TelephoneValide;
 use App\Services\EvenementCreationService;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
@@ -37,7 +38,7 @@ class StoreEvenementRequest extends FormRequest
                     $fail('Cette adresse e-mail est déjà utilisée par un compte qui n\'est pas un organisateur.');
                 }
             }],
-            'telephone' => [Rule::requiredIf(fn () => $nouvelOrganisateur && ! $this->organisateurExiste()), 'nullable', 'string', 'max:30'],
+            'telephone' => [Rule::requiredIf(fn () => $nouvelOrganisateur && ! $this->organisateurExiste()), 'nullable', 'string', 'max:30', new TelephoneValide],
 
             'adresse' => 'required|string|max:255',
             'salle' => 'required|string|max:255',

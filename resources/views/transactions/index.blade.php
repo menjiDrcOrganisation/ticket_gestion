@@ -27,7 +27,7 @@
         <x-bo.select name="statut" label="Statut" :options="TransactionStatut::options()" :value="request('statut')" placeholder="Tous" class="w-44"/>
         <x-bo.select name="evenement_id" label="Événement" :options="$evenements->pluck('nom', 'id')" :value="request('evenement_id')" placeholder="Tous" class="w-52"/>
         <x-bo.select name="devise" label="Devise" :options="['CDF' => 'CDF', 'USD' => 'USD']" :value="request('devise')" placeholder="Toutes" class="w-28"/>
-        <x-bo.select name="gateway" label="Passerelle" :options="['maishapay' => 'MaishaPay', 'flexpay' => 'FlexPay']" :value="request('gateway')" placeholder="Toutes" class="w-36"/>
+        <x-bo.select name="gateway" label="Fournisseur de paiement" :options="['maishapay' => 'MaishaPay', 'flexpay' => 'FlexPay']" :value="request('gateway')" placeholder="Tous" class="w-48"/>
         <div><label class="label">Du</label><input type="date" name="date_debut" value="{{ request('date_debut') }}" class="input"></div>
         <div><label class="label">Au</label><input type="date" name="date_fin" value="{{ request('date_fin') }}" class="input"></div>
         <button type="submit" name="report" value="1" formaction="{{ route('transactions.report') }}" formmethod="get" class="btn-outline btn-sm h-[42px] px-4">
@@ -37,7 +37,7 @@
 
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>N°</th><th>Commande</th><th>Client</th><th>Événement</th><th class="text-right">Montant</th><th>Paiement</th><th>Statut</th><th>Billet</th></tr></thead>
+            <thead><tr><th>N°</th><th>Commande</th><th>Client</th><th>Événement</th><th class="text-right">Montant</th><th>Fournisseur / opérateur</th><th>Statut</th><th>Billet</th></tr></thead>
             <tbody>
             @forelse($transactions as $t)
                 <tr class="cursor-pointer" onclick="window.location='{{ route('transactions.show', $t) }}'">
@@ -46,7 +46,7 @@
                     <td><div class="max-w-[180px] truncate font-medium">{{ $t->nom_complet_client }}</div><div class="text-xs text-ink-muted">{{ $t->numero_telephone }}</div></td>
                     <td><div class="max-w-[200px] truncate">{{ $t->evenement?->nom }}</div><div class="text-xs text-ink-muted">{{ $t->nombre_billet }} × N° {{ $t->type_billet_id }} · {{ $t->typeBillet?->nom_type }}</div></td>
                     <td class="whitespace-nowrap text-right font-semibold">{{ $t->montantFormate() }}</td>
-                    <td class="text-xs"><div class="font-medium">{{ $t->methode_paiement }}</div><div class="text-ink-muted">{{ ucfirst((string) $t->gateway) }}</div></td>
+                    <td class="text-xs"><div class="font-medium">{{ \App\Services\TicketPdfService::libellePaiement($t->methode_paiement) }}</div><div class="text-ink-muted">{{ $t->gatewayLabel() }}</div></td>
                     <td><x-bo.status :value="$t->statut"/></td>
                     <td class="text-xs">
                         @if($t->billet)<span class="font-mono">{{ $t->billet->code_billet }}</span>

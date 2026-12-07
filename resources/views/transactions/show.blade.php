@@ -18,7 +18,7 @@
         <x-bo.status :value="$t->statut" class="text-sm"/>
         @can('gerer')
         @if($t->statut->isPending() || $t->statut->value === 'echoue')
-            <form method="POST" action="{{ route('transactions.reconcile', $t) }}">@csrf<button class="btn-outline btn-sm"><x-heroicon-o-arrow-path class="h-4 w-4"/> Vérifier auprès de {{ ucfirst((string) $t->gateway) }}</button></form>
+            <form method="POST" action="{{ route('transactions.reconcile', $t) }}">@csrf<button class="btn-outline btn-sm"><x-heroicon-o-arrow-path class="h-4 w-4"/> Vérifier auprès de {{ $t->gatewayLabel() }}</button></form>
         @endif
         @if($t->isPaid())
             <form method="POST" action="{{ route('transactions.force-generate', $t) }}">@csrf<button class="btn-outline btn-sm"><x-heroicon-o-document-arrow-down class="h-4 w-4"/> {{ $t->billet_id ? 'Régénérer le PDF' : 'Émettre le billet' }}</button></form>
@@ -39,7 +39,8 @@
                     @if($t->evenement)<a href="{{ route('evenements.show', $t->evenement) }}" class="font-semibold hover:text-kimia-text">{{ $t->evenement->nom }}</a>@endif
                     <div>{{ $t->nombre_billet }} × N° {{ $t->type_billet_id }} · {{ $t->typeBillet?->nom_type }}</div><div class="text-ink-muted">Organisateur : {{ $t->evenement?->organisateur?->user?->name }}</div></div>
                 <div><div class="label text-ink-muted">Montant</div><div class="font-display text-2xl font-bold">{{ $t->montantFormate() }}</div><div class="text-ink-muted">{{ $t->nombre_billet }} × {{ $t->deviseEnum()->format($t->montant_unitaire) }}</div></div>
-                <div><div class="label text-ink-muted">Paiement</div><div class="font-semibold">{{ $t->methode_paiement }} via {{ ucfirst((string) $t->gateway) }}</div>
+                <div><div class="label text-ink-muted">Opérateur de paiement</div><div class="font-semibold">{{ \App\Services\TicketPdfService::libellePaiement($t->methode_paiement) }}</div>
+                    <div class="mt-1 text-xs text-ink-muted">Fournisseur de paiement : {{ $t->gatewayLabel() }}</div>
                     <div class="break-all text-xs text-ink-muted">Réf. fournisseur : {{ $t->provider_reference ?? '—' }}</div>
                     <div class="break-all text-xs text-ink-muted">Réf. passerelle : {{ $t->gateway_reference ?? '—' }}</div></div>
                 <div><div class="label text-ink-muted">Dates clés</div>
@@ -143,7 +144,7 @@
     <form method="POST" action="{{ route('transactions.refund', $t) }}" class="space-y-4">
         @csrf
         <div class="rounded-xl bg-warning-soft p-3 text-sm text-warning">
-            <strong>Aucun remboursement n'est déclenché chez {{ ucfirst((string) $t->gateway) }}.</strong>
+            <strong>Aucun remboursement n'est déclenché chez {{ $t->gatewayLabel() }}.</strong>
             Effectuez d'abord le remboursement ({{ $t->montantFormate() }}) par Mobile Money ou en espèces, puis enregistrez-le ici. Le billet sera annulé et refusé au scan.
         </div>
         <x-bo.field name="refund_reference" label="Référence du remboursement effectué" required placeholder="Ex. : ID transaction M-Pesa"/>

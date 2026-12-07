@@ -13,6 +13,7 @@ use App\Models\Ressource;
 use App\Models\Scan;
 use App\Models\TypeBillet;
 use App\Models\TypeEvenement;
+use App\Rules\TelephoneValide;
 use App\Services\DashboardMetricsService;
 use App\Services\EvenementCreationService;
 use App\Services\EvenementMailService;
@@ -211,7 +212,7 @@ class EvenementController extends Controller
             'organisateur_id' => [$mode === 'existant' ? 'required' : 'nullable', 'integer', 'exists:organisateurs,id'],
             'nom_organisateur' => ['nullable', 'string', 'max:255'],
             'email_organisateur' => [$mode === 'nouveau' ? 'required' : 'nullable', 'email', 'max:255'],
-            'telephone' => ['nullable', 'string', 'max:30'],
+            'telephone' => ['nullable', 'string', 'max:30', new TelephoneValide],
         ]);
 
         $ancien = $evenement->organisateur?->user?->name;

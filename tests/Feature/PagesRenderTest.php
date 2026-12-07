@@ -217,9 +217,11 @@ class PagesRenderTest extends TestCase
     public function test_email_billet_et_pdf_se_rendent(): void
     {
         $tx = Transaction::whereNotNull('billet_id')->first();
+        $tx->update(['methode_paiement' => 'ORANGE']);
         $html = (new \App\Mail\BilletAcheteMail($tx))->render();
 
         $this->assertStringContainsString($tx->billet->code_billet, $html);
         $this->assertStringContainsString('Ton billet est prêt', $html);
+        $this->assertStringContainsString('Orange Money', $html);
     }
 }

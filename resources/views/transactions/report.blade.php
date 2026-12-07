@@ -66,7 +66,7 @@
             <thead>
                 <tr>
                     <th>N°</th><th>Date</th><th>Référence</th><th>Client</th><th>Événement</th><th>Catégorie</th>
-                    <th class="amount">Montant</th><th>Moyen de paiement</th><th>Statut</th>
+                    <th class="amount">Montant</th><th>Fournisseur / moyen de paiement</th><th>Statut</th>
                 </tr>
             </thead>
             <tbody>
@@ -79,7 +79,7 @@
                         <td>{{ $transaction->evenement?->nom ?? '—' }}</td>
                         <td>{{ $transaction->type_billet_id ? 'N° '.$transaction->type_billet_id.' · ' : '' }}{{ $transaction->typeBillet?->nom_type ?? '—' }}</td>
                         <td class="amount">{{ $transaction->montantFormate() }}</td>
-                        <td>{{ $transaction->methode_paiement ?? '—' }}<br>{{ ucfirst((string) $transaction->gateway) }}</td>
+                        <td>{{ \App\Services\TicketPdfService::libellePaiement($transaction->methode_paiement) }}<br>{{ $transaction->gatewayLabel() }}</td>
                         <td>{{ $transaction->statut?->label() ?? '—' }}</td>
                     </tr>
                 @empty

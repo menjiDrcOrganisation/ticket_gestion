@@ -115,6 +115,16 @@ class Transaction extends Model
         return $this->deviseEnum()->format($this->montant);
     }
 
+    public function gatewayLabel(): string
+    {
+        return match (strtolower((string) $this->gateway)) {
+            'maishapay' => 'MaishaPay',
+            'flexpay' => 'FlexPay',
+            'fake' => 'Simulation',
+            default => $this->gateway ?: '—',
+        };
+    }
+
     public function isPaid(): bool
     {
         return $this->statut?->isPaid() ?? false;
