@@ -116,6 +116,7 @@ class IdempotencePaiementTest extends TestCase
 
         $this->postJson("/api/v1/transactions/{$ref}/valider-paiement")->assertStatus(409);
         $this->assertFalse($this->getJson("/api/v1/transactions/{$ref}/recapitulatif")->json('can_pay'));
+        $this->assertTrue($this->getJson("/api/v1/transactions/{$ref}/confirmation")->json('en_controle'));
 
         $this->assertSame(1, $this->envoisAuFournisseur());
         $this->assertSame(0, Billet::count());

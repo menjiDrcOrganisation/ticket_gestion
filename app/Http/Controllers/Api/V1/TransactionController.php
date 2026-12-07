@@ -97,6 +97,8 @@ class TransactionController extends Controller
             'statut' => $transaction->statut->value,
             'statut_libelle' => $transaction->statut->label(),
             'paye' => $transaction->isPaid(),
+            // Paiement reçu mais incohérent : le client ne doit surtout pas repayer.
+            'en_controle' => $transaction->enControle(),
             'email_envoye' => (bool) $transaction->ticket_email_sent_at,
             'code_billet' => $transaction->isPaid() ? $billet?->code_billet : null,
             'download_url' => $transaction->isPaid() && $billet?->billetImage
