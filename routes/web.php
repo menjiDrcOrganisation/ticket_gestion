@@ -109,7 +109,7 @@ Route::middleware(['auth', 'role:admin', 'audit'])->group(function () {
     Route::prefix('type_billet')->name('type_billet.')->group(function () {
         Route::post('/', [TypeBilletController::class, 'store'])->name('store');
         Route::put('/{typeBillet}', [TypeBilletController::class, 'update'])->name('update');
-        Route::delete('/{typeBillet}', [TypeBilletController::class, 'destroy'])->name('destroy');
+        Route::patch('/{typeBillet}/statut', [TypeBilletController::class, 'updateStatus'])->name('updateStatus');
     });
 
     Route::prefix('type_evenements')->name('typeEvenement.')->group(function () {

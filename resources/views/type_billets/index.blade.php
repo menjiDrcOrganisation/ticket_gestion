@@ -2,7 +2,7 @@
 @section('title', 'Catégories de billets')
 @section('breadcrumb', 'Billetterie · Catégories')
 @section('content')
-<x-bo.page-header title="Catégories de billets" subtitle="Ex. : Entrée générale, VIP, Tribune d'honneur. Le prix se fixe par événement.">
+<x-bo.page-header title="Catégories de billets" subtitle="Ex. : Entrée générale, VIP, Tribune d'honneur. Révoquer une catégorie la retire des nouvelles ventes sans supprimer son historique.">
     <x-slot:actions><div x-data="{ open: false }" class="relative">
         <button type="button" class="btn-outline" @click="open = ! open" @click.outside="open = false"><x-heroicon-o-eye class="h-4 w-4"/> Billet modèle</button>
         <div x-show="open" x-cloak x-transition class="absolute right-0 z-20 mt-2 w-72 rounded-xl border border-line bg-white p-2 shadow-lg">
@@ -21,23 +21,30 @@
     @can('gerer')<button class="btn-primary" @click="$dispatch('open-modal', 'create')"><x-heroicon-o-plus class="h-4 w-4"/> Ajouter une catégorie</button>@endcan</x-slot:actions>
 </x-bo.page-header>
 <div class="card">
-    <x-bo.filters><div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom de la catégorie"></div></x-bo.filters>
+    <x-bo.filters>
+        <div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom de la catégorie"></div>
+        <x-bo.select name="statut" label="Statut" :options="['actif' => 'Active', 'revoque' => 'Révoquée']" :value="$status" placeholder="Tous" class="w-40"/>
+    </x-bo.filters>
     <table class="table">
-        <thead><tr><th>N°</th><th>Catégorie</th><th>Utilisée dans</th><th>Créée le</th><th class="text-right">Actions</th></tr></thead>
+        <thead><tr><th>N°</th><th>Catégorie</th><th>Statut</th><th>Utilisée dans</th><th>Créée le</th><th class="text-right">Actions</th></tr></thead>
         <tbody>
         @forelse($typeBillets as $tb)
             <tr x-data>
                 <td class="text-ink-muted">{{ $typeBillets->firstItem() + $loop->index }}</td>
                 <td class="font-semibold">{{ $tb->nom_type }}</td>
+                <td>@if($tb->actif)<span class="badge-success">Active</span>@else<span class="badge-muted">Révoquée</span>@endif</td>
                 <td>{{ $tb->evenements_count }} événement(s)</td>
                 <td class="text-ink-muted">{{ $tb->created_at?->format('d/m/Y') }}</td>
                 <td class="text-right">
                     @can('gerer')
                     <div class="inline-flex gap-1">
                         <button class="btn-icon" @click="$dispatch('open-modal', 'edit-{{ $tb->id }}')" title="Modifier"><x-heroicon-o-pencil-square class="h-4 w-4"/></button>
-                        @if(! $tb->evenements_count)
-                            <form method="POST" action="{{ route('type_billet.destroy', $tb) }}" data-confirm="Supprimer « {{ $tb->nom_type }} » ?">@csrf @method('DELETE')<button class="btn-icon hover:text-kimia-text" title="Supprimer"><x-heroicon-o-trash class="h-4 w-4"/></button></form>
-                        @endif
+                        <form method="POST" action="{{ route('type_billet.updateStatus', $tb) }}" data-confirm="{{ $tb->actif ? 'Révoquer' : 'Réactiver' }} « {{ $tb->nom_type }} » ?">@csrf @method('PATCH')
+                            <input type="hidden" name="actif" value="{{ $tb->actif ? 0 : 1 }}">
+                            <button class="btn-icon {{ $tb->actif ? 'hover:text-kimia-text' : 'hover:text-success' }}" title="{{ $tb->actif ? 'Révoquer la catégorie' : 'Réactiver la catégorie' }}">
+                                @if($tb->actif)<x-heroicon-o-no-symbol class="h-4 w-4"/>@else<x-heroicon-o-arrow-path class="h-4 w-4"/>@endif
+                            </button>
+                        </form>
                     </div>
                     <x-bo.modal name="edit-{{ $tb->id }}" title="Renommer la catégorie">
                         <form method="POST" action="{{ route('type_billet.update', $tb) }}" class="space-y-4 text-left">@csrf @method('PUT')
@@ -49,7 +56,7 @@
                 </td>
             </tr>
         @empty
-            <tr><td colspan="5"><x-bo.empty title="Aucune catégorie" icon="ticket"/></td></tr>
+            <tr><td colspan="6"><x-bo.empty title="Aucune catégorie" icon="ticket"/></td></tr>
         @endforelse
         </tbody>
     </table>

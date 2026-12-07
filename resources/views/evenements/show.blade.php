@@ -62,7 +62,7 @@
                     @foreach($evenement->tarifs as $t)
                         <tr>
                             <td class="text-ink-muted">{{ $loop->iteration }}</td>
-                            <td class="font-semibold">{{ $t->typeBillet?->nom_type }}</td>
+                            <td class="font-semibold">{{ $t->typeBillet?->nom_type }} @unless($t->typeBillet?->actif)<span class="badge-muted ml-1">Révoquée</span>@endunless</td>
                             <td class="w-40">
                                 <div class="flex items-center gap-1.5">
                                     <input type="number" step="0.01" min="1" name="tarifs[{{ $t->id }}][prix_unitaire]" value="{{ old("tarifs.$t->id.prix_unitaire", (float) $t->prix_unitaire) }}" @readonly($t->vendus() > 0) class="input w-28 py-1.5 {{ $t->vendus() > 0 ? 'bg-surface-raised text-ink-muted' : '' }}">

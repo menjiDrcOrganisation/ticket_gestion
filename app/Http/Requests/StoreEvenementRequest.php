@@ -47,7 +47,7 @@ class StoreEvenementRequest extends FormRequest
             'heure_fin' => 'required|date_format:H:i',
 
             'ticket_type_id' => 'required|array|min:1',
-            'ticket_type_id.*' => 'required|integer|distinct|exists:type_billets,id',
+            'ticket_type_id.*' => ['required', 'integer', 'distinct', Rule::exists('type_billets', 'id')->where('actif', true)],
             'quantite' => 'required|array',
             'quantite.*' => 'nullable|integer|min:0|max:100000',
             'prix' => 'required|array',

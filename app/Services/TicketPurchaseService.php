@@ -71,6 +71,9 @@ class TicketPurchaseService
             if (! $tarif) {
                 throw new PurchaseException('Catégorie de billet introuvable pour cet événement.', 404, 'ticket_type_not_found');
             }
+            if (! $tarif->typeBillet?->actif) {
+                throw new PurchaseException('Cette catégorie de billet n’est plus disponible.', 422, 'ticket_type_revoked');
+            }
             if ($tarif->nombre_billet < $quantite) {
                 throw new PurchaseException(
                     $tarif->nombre_billet > 0 ? "Plus que {$tarif->nombre_billet} places dans cette catégorie." : 'Cette catégorie est épuisée.',

@@ -140,7 +140,7 @@ class EvenementController extends Controller
         $typeEvenement = $typeEvenements->first(fn (TypeEvenement $type) => mb_strtolower(trim($type->nom_type)) === mb_strtolower($typeEvenementName));
 
         return view('evenements.create', [
-            'typeBillets' => TypeBillet::orderBy('nom_type')->get(),
+            'typeBillets' => TypeBillet::where('actif', true)->orderBy('nom_type')->get(),
             'typeEvenements' => $typeEvenements,
             'organisateurs' => Organisateur::with('user:id,name,email')->get()->sortBy('user.name'),
             'typeEvenementId' => $typeEvenement?->id,
@@ -239,7 +239,7 @@ class EvenementController extends Controller
             'transactions' => $evenement->transactions()->with('typeBillet')->latest()->limit(8)->get(),
             'scans' => Scan::with(['billet:id,nom_auteur,code_billet', 'user:id,name'])->where('evenement_id', $evenement->id)->latest('id')->limit(10)->get(),
             'scansRefuses' => Scan::where('evenement_id', $evenement->id)->where('resultat', Scan::REFUSE)->count(),
-            'typeBillets' => TypeBillet::orderBy('nom_type')->get(),
+            'typeBillets' => TypeBillet::where('actif', true)->orderBy('nom_type')->get(),
             'typeEvenements' => TypeEvenement::orderBy('nom_type')->get(),
             'organisateurs' => Organisateur::with('user:id,name,email')->get()->sortBy('user.name'),
         ]);
@@ -313,7 +313,7 @@ class EvenementController extends Controller
             'tarifs' => 'array',
             'tarifs.*.quantite_initiale' => 'required|integer|min:0|max:100000',
             'tarifs.*.prix_unitaire' => 'required|numeric|min:1',
-            'nouveau.type_billet_id' => ['nullable', 'integer', 'exists:type_billets,id',
+            'nouveau.type_billet_id' => ['nullable', 'integer', Rule::exists('type_billets', 'id')->where('actif', true),
                 Rule::unique('evenement_type_billets', 'type_billet_id')->where('evenement_id', $evenement->id)],
             'nouveau.quantite' => 'nullable|required_with:nouveau.type_billet_id|integer|min:1',
             'nouveau.prix_unitaire' => 'nullable|required_with:nouveau.type_billet_id|numeric|min:1',

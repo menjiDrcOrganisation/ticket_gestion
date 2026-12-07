@@ -5,26 +5,31 @@ namespace App\Http\Controllers\Web\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\TypeBillet\StoreTypeBilletRequest;
 use App\Http\Requests\TypeBillet\UpdateTypeBilletRequest;
-use App\Models\EvenementTypeBillet;
 use App\Models\TypeBillet;
 use App\Services\TicketPdfService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class TypeBilletController extends Controller
 {
     public function index(Request $request)
     {
+        $validated = $request->validate([
+            'statut' => ['nullable', Rule::in(['actif', 'revoque'])],
+        ]);
         $search = trim((string) $request->query('q', ''));
+        $status = $validated['statut'] ?? '';
         $perPage = max(1, min(6, (int) $request->query('per_page', 6)));
 
         $typeBillets = TypeBillet::query()
             ->withCount('evenement_type_billet as evenements_count')
             ->when($search !== '', fn ($q) => $q->where('nom_type', 'like', "%{$search}%"))
+            ->when($status !== '', fn ($q) => $q->where('actif', $status === 'actif'))
             ->orderBy('nom_type')
             ->paginate($perPage)
             ->withQueryString();
 
-        return view('type_billets.index', compact('typeBillets', 'search', 'perPage'));
+        return view('type_billets.index', compact('typeBillets', 'search', 'status', 'perPage'));
     }
 
     /** Billet modèle (aperçu ou téléchargement) : rendu immédiat avec des données fictives, sans achat. */
@@ -57,14 +62,13 @@ class TypeBilletController extends Controller
         return back()->with('success', 'Catégorie de billet mise à jour.');
     }
 
-    public function destroy(TypeBillet $typeBillet)
+    public function updateStatus(Request $request, TypeBillet $typeBillet)
     {
-        if (EvenementTypeBillet::where('type_billet_id', $typeBillet->id)->exists() || $typeBillet->evenements()->exists()) {
-            return back()->with('error', 'Cette catégorie est utilisée par des événements : suppression impossible.');
-        }
+        $validated = $request->validate(['actif' => ['required', 'boolean']]);
+        $actif = (bool) $validated['actif'];
 
-        $typeBillet->delete();
+        $typeBillet->update(['actif' => $actif]);
 
-        return back()->with('success', 'Catégorie supprimée.');
+        return back()->with('success', $actif ? 'Catégorie réactivée.' : 'Catégorie révoquée. Les transactions et billets existants sont conservés.');
     }
 }
