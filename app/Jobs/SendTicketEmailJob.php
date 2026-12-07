@@ -24,9 +24,16 @@ class SendTicketEmailJob implements ShouldQueue
     public array $backoff = [60, 300, 1800];
 
     /**
-     * @param  bool  $automatique  envoi qui suit la confirmation du paiement : ignoré si le billet est déjà parti.
+     * Envoi qui suit la confirmation du paiement : ignoré si le billet est déjà parti.
+     * Propriété déclarée avec une valeur par défaut (et non promue dans le constructeur) : les jobs mis en file
+     * avant son ajout sont désérialisés sans elle, elle doit donc exister sans passer par le constructeur.
      */
-    public function __construct(public int $transactionId, public bool $automatique = false) {}
+    public bool $automatique = false;
+
+    public function __construct(public int $transactionId, bool $automatique = false)
+    {
+        $this->automatique = $automatique;
+    }
 
     public function handle(TicketPdfService $pdf): void
     {

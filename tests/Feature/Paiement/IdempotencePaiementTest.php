@@ -235,6 +235,22 @@ class IdempotencePaiementTest extends TestCase
         Mail::assertSentCount(2);
     }
 
+    public function test_un_email_mis_en_file_avant_la_mise_a_jour_est_toujours_envoye(): void
+    {
+        Mail::fake();
+        $ref = $this->commandeFakeEnCours();
+        $this->postJson('/api/v1/transactions/callback/fake', ['reference' => $ref, 'status' => 'SUCCESS'])->assertOk();
+        Mail::assertSentCount(1);
+
+        // Contenu sérialisé d'un job créé par l'ancienne version, sans la propriété $automatique.
+        $ancien = sprintf('O:%d:"%s":1:{s:13:"transactionId";i:%d;}', strlen(SendTicketEmailJob::class), SendTicketEmailJob::class, Transaction::first()->id);
+        $job = unserialize($ancien);
+
+        $this->assertFalse($job->automatique);
+        app()->call([$job, 'handle']);
+        Mail::assertSentCount(2);
+    }
+
     public function test_la_generation_du_pdf_n_ecrase_pas_un_remboursement(): void
     {
         Mail::fake();
