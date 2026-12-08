@@ -6,16 +6,25 @@ use App\Enums\TransactionStatut;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TicketPdfService;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
-class RegenerateTicketPdfJob implements ShouldQueue
+/** Une seule régénération en file par commande, même si plusieurs échecs l'ont programmée. */
+class RegenerateTicketPdfJob implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
     public int $tries = 3;
+
+    public int $uniqueFor = 3600;
+
+    public function uniqueId(): string
+    {
+        return (string) $this->transactionId;
+    }
 
     /** @var array<int, int> */
     public array $backoff = [60, 300, 900];
@@ -31,11 +40,13 @@ class RegenerateTicketPdfJob implements ShouldQueue
         }
 
         $ticketPdfService->generateForTransaction($transaction);
-        $transaction->update(['statut' => TransactionStatut::PAYE]);
+        // Conditionnel : ne jamais écraser un remboursement survenu entre-temps.
+        Transaction::whereKey($transaction->id)->where('statut', TransactionStatut::PAYE_SANS_BILLET->value)
+            ->update(['statut' => TransactionStatut::PAYE->value]);
         $transaction->log('ticket_generated', 'Billet PDF généré (nouvelle tentative)');
 
         if ($transaction->email_client && ! $transaction->ticket_email_sent_at) {
-            SendTicketEmailJob::dispatch($transaction->id);
+            SendTicketEmailJob::dispatch($transaction->id, automatique: true);
         }
     }
 

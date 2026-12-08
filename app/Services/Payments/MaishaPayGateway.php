@@ -45,7 +45,9 @@ class MaishaPayGateway implements PaymentGateway
         ];
 
         try {
-            $response = Http::timeout(15)->acceptJson()->post($this->config['url'], $payload);
+            // MaishaPay peut ne répondre qu'après validation sur le téléphone : une coupure reste « incertaine », jamais un échec,
+            // et le callback confirme. Rester sous le délai du proxy du site public (30 s).
+            $response = Http::timeout((int) ($this->config['timeout'] ?? 15))->acceptJson()->post($this->config['url'], $payload);
             $data = (array) $response->json();
 
             if ($response->successful()) {
