@@ -68,7 +68,9 @@ Route::middleware(['auth', 'role:admin,super_admin'])->group(function () {
     Route::get('dmd_events', [DemandeEvenementController::class, 'index'])->name('demandeEvenement.index');
     Route::get('dmd_events/rapport', [DemandeEvenementController::class, 'report'])->name('demandeEvenement.report');
     Route::get('admin/transactions', [TransactionController::class, 'index'])->name('transactions.index');
+
     Route::get('admin/transactions/rapport', [TransactionController::class, 'report'])->name('transactions.report');
+    
     Route::get('admin/transactions/{transaction}', [TransactionController::class, 'show'])->name('transactions.show');
     Route::get('demande-retrait', [DemandeRetraitAdminController::class, 'index'])->name('dmd_retrait.index');
     Route::get('demande-retrait/rapport', [DemandeRetraitAdminController::class, 'report'])->name('dmd_retrait.report');
