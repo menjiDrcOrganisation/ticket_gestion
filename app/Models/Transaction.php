@@ -115,6 +115,16 @@ class Transaction extends Model
         return $this->deviseEnum()->format($this->montant);
     }
 
+    public function gatewayLabel(): string
+    {
+        return match (strtolower((string) $this->gateway)) {
+            'maishapay' => 'MaishaPay',
+            'flexpay' => 'FlexPay',
+            'fake' => 'Simulation',
+            default => $this->gateway ?: '—',
+        };
+    }
+
     /**
      * Encaissements payés ventilés par agrégateur puis par devise : chaque agrégateur verse sur son propre
      * compte marchand, les montants ne doivent jamais être additionnés entre FlexPay et MaishaPay.

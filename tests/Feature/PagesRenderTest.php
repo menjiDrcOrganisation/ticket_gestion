@@ -95,16 +95,18 @@ class PagesRenderTest extends TestCase
         )->create();
 
         $admin = User::where('email', 'admin@kimiaticket.test')->first();
+        $categoriePagee = TypeBillet::where('nom_type', 'AAA Pagination Billet 04')->firstOrFail();
 
         $this->actingAs($admin)
-            ->get(route('type_billet.index', ['per_page' => 3, 'page' => 2]))
+            ->get(route('type_billet.index', ['q' => 'AAA Pagination Billet', 'per_page' => 3, 'page' => 2]))
             ->assertOk()
             ->assertSee('AAA Pagination Billet 04')
             ->assertDontSee('AAA Pagination Billet 07')
+            ->assertSee('<td class="font-mono text-ink-muted">'.$categoriePagee->id.'</td>', false)
             ->assertSee('per_page=3');
 
         $this->actingAs($admin)
-            ->get(route('type_billet.index', ['per_page' => 99]))
+            ->get(route('type_billet.index', ['q' => 'AAA Pagination Billet', 'per_page' => 99]))
             ->assertOk()
             ->assertSee('AAA Pagination Billet 06')
             ->assertDontSee('AAA Pagination Billet 07');
@@ -216,9 +218,11 @@ class PagesRenderTest extends TestCase
     public function test_email_billet_et_pdf_se_rendent(): void
     {
         $tx = Transaction::whereNotNull('billet_id')->first();
+        $tx->update(['methode_paiement' => 'ORANGE']);
         $html = (new \App\Mail\BilletAcheteMail($tx))->render();
 
         $this->assertStringContainsString($tx->billet->code_billet, $html);
         $this->assertStringContainsString('Ton billet est prêt', $html);
+        $this->assertStringContainsString('Orange Money', $html);
     }
 }

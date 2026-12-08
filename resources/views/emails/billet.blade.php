@@ -44,7 +44,7 @@
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
         <tr><td style="color:#5C5C5C; padding:3px 0;">Nombre d'entrées</td><td align="right" style="font-weight:600;">{{ $ticket['quantity'] }} × {{ $ticket['price'] }}</td></tr>
         <tr><td style="color:#5C5C5C; padding:3px 0;">Total payé</td><td align="right" style="font-weight:700; color:#D10000;">{{ $ticket['total'] }}</td></tr>
-        <tr><td style="color:#5C5C5C; padding:3px 0;">Paiement</td><td align="right">{{ $transaction->methode_paiement }} · {{ $transaction->paid_at?->format('d/m/Y H:i') }}</td></tr>
+        <tr><td style="color:#5C5C5C; padding:3px 0;">Paiement</td><td align="right">{{ \App\Services\TicketPdfService::libellePaiement($transaction->methode_paiement) }} · {{ $transaction->paid_at?->format('d/m/Y H:i') }}</td></tr>
     </table>
     <p style="margin:16px 0 0; font-size:13px; line-height:20px; color:#5C5C5C;">
         Garde ce billet pour toi : la première personne qui présente le QR code entre. Chaque entrée est enregistrée au scan.

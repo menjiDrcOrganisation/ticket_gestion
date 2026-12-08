@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\DB;
  */
 class DashboardMetricsService
 {
-    public function adminData(?int $periodDays = 30): array
+    public function adminData(?int $periodDays = 30, ?int $eventId = null): array
     {
         $days = in_array($periodDays, [7, 30, 90], true) ? $periodDays : 30;
         $now = CarbonImmutable::now();
@@ -29,17 +29,18 @@ class DashboardMetricsService
         $previousStart = $start->subDays($days);
         $paid = TransactionStatut::paidValues();
 
-        $paidQuery = fn () => Transaction::query()->whereIn('statut', $paid)->whereNotNull('paid_at');
+        $paidQuery = fn () => Transaction::query()->whereIn('statut', $paid)->whereNotNull('paid_at')
+            ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId));
 
         // ---- KPIs de la période
         $revenue = $paidQuery()->whereBetween('paid_at', [$start, $now])
             ->groupBy('devise')->selectRaw('devise, SUM(montant) as total, SUM(nombre_billet) as billets, COUNT(*) as commandes')
             ->get()->keyBy('devise');
-        $previousRevenue = $paidQuery()->whereBetween('paid_at', [$previousStart, $start])
+        $previousRevenue = $paidQuery()->where('paid_at', '>=', $previousStart)->where('paid_at', '<', $start)
             ->groupBy('devise')->selectRaw('devise, SUM(montant) as total')->pluck('total', 'devise');
 
         $billetsVendus = (int) $revenue->sum('billets');
-        $billetsPrecedents = (int) $paidQuery()->whereBetween('paid_at', [$previousStart, $start])->sum('nombre_billet');
+        $billetsPrecedents = (int) $paidQuery()->where('paid_at', '>=', $previousStart)->where('paid_at', '<', $start)->sum('nombre_billet');
 
         $today = $paidQuery()->where('paid_at', '>=', $now->startOfDay());
 
@@ -65,6 +66,7 @@ class DashboardMetricsService
 
         // ---- Entonnoir des transactions sur la période (par date de création)
         $funnel = Transaction::query()->whereBetween('created_at', [$start, $now])
+            ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId))
             ->groupBy('statut')->selectRaw('statut, COUNT(*) as n')->pluck('n', 'statut');
         $totalTx = (int) $funnel->sum();
         $paidTx = (int) collect($paid)->sum(fn ($s) => $funnel[$s] ?? 0);
@@ -75,8 +77,11 @@ class DashboardMetricsService
             ->selectRaw('evenement_id, devise, SUM(nombre_billet) as billets_vendus, SUM(montant) as montant_total')
             ->groupBy('evenement_id', 'devise')->orderByDesc('billets_vendus')->limit(6)->get();
 
-        $remplissage = Evenement::query()
-            ->whereIn('statut', [EvenementStatut::OUVERT->value, EvenementStatut::SUSPENDU->value])
+        $remplissageQuery = $eventId === null
+            ? Evenement::query()->whereIn('statut', [EvenementStatut::OUVERT->value, EvenementStatut::SUSPENDU->value])
+            : Evenement::withTrashed()->whereKey($eventId);
+
+        $remplissage = $remplissageQuery
             ->withSum('tarifs as initial', 'quantite_initiale')
             ->withSum('tarifs as restant', 'nombre_billet')
             ->orderBy('date_debut')->limit(6)->get()
@@ -91,9 +96,14 @@ class DashboardMetricsService
 
         return [
             'periodDays' => $days,
+            'eventId' => $eventId,
             'kpis' => [
-                'evenementsOuverts' => Evenement::where('statut', EvenementStatut::OUVERT->value)->count(),
-                'evenementsSuspendus' => Evenement::where('statut', EvenementStatut::SUSPENDU->value)->count(),
+                'evenementsOuverts' => Evenement::query()
+                    ->when($eventId !== null, fn ($query) => $query->whereKey($eventId))
+                    ->where('statut', EvenementStatut::OUVERT->value)->count(),
+                'evenementsSuspendus' => Evenement::query()
+                    ->when($eventId !== null, fn ($query) => $query->whereKey($eventId))
+                    ->where('statut', EvenementStatut::SUSPENDU->value)->count(),
                 'billetsVendus' => $billetsVendus,
                 'billetsVariation' => $this->variation($billetsVendus, $billetsPrecedents),
                 'caCDF' => (float) ($revenue['CDF']->total ?? 0),
@@ -105,13 +115,20 @@ class DashboardMetricsService
                 'caAujourdhuiCDF' => (float) (clone $today)->where('devise', 'CDF')->sum('montant'),
                 'caAujourdhuiUSD' => (float) (clone $today)->where('devise', 'USD')->sum('montant'),
                 'tauxConversion' => $totalTx > 0 ? round($paidTx / $totalTx * 100, 1) : 0,
-                'transactionsEnAttente' => Transaction::whereIn('statut', [TransactionStatut::EN_ATTENTE->value, TransactionStatut::PAIEMENT_EN_COURS->value])->count(),
-                'billetsSansPdf' => Transaction::where('statut', TransactionStatut::PAYE_SANS_BILLET->value)->count(),
-                'emailsEnEchec' => Transaction::whereIn('statut', $paid)->whereNotNull('email_client')->whereNull('ticket_email_sent_at')->where('ticket_email_attempts', '>', 0)->count(),
-                'rembourseCDF' => (float) Transaction::where('statut', TransactionStatut::REMBOURSE->value)->whereBetween('refunded_at', [$start, $now])->where('devise', 'CDF')->sum('montant'),
-                'rembourseUSD' => (float) Transaction::where('statut', TransactionStatut::REMBOURSE->value)->whereBetween('refunded_at', [$start, $now])->where('devise', 'USD')->sum('montant'),
-                'entreesScannees' => (int) Scan::where('resultat', Scan::ACCEPTE)->whereBetween('created_at', [$start, $now])->sum('quantite'),
-                'scansRefuses' => Scan::where('resultat', Scan::REFUSE)->whereBetween('created_at', [$start, $now])->count(),
+                'transactionsEnAttente' => Transaction::whereIn('statut', [TransactionStatut::EN_ATTENTE->value, TransactionStatut::PAIEMENT_EN_COURS->value])
+                    ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId))->count(),
+                'billetsSansPdf' => Transaction::where('statut', TransactionStatut::PAYE_SANS_BILLET->value)
+                    ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId))->count(),
+                'emailsEnEchec' => Transaction::whereIn('statut', $paid)->whereNotNull('email_client')->whereNull('ticket_email_sent_at')->where('ticket_email_attempts', '>', 0)
+                    ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId))->count(),
+                'rembourseCDF' => (float) Transaction::where('statut', TransactionStatut::REMBOURSE->value)->whereBetween('refunded_at', [$start, $now])->where('devise', 'CDF')
+                    ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId))->sum('montant'),
+                'rembourseUSD' => (float) Transaction::where('statut', TransactionStatut::REMBOURSE->value)->whereBetween('refunded_at', [$start, $now])->where('devise', 'USD')
+                    ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId))->sum('montant'),
+                'entreesScannees' => (int) Scan::where('resultat', Scan::ACCEPTE)->whereBetween('created_at', [$start, $now])
+                    ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId))->sum('quantite'),
+                'scansRefuses' => Scan::where('resultat', Scan::REFUSE)->whereBetween('created_at', [$start, $now])
+                    ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId))->count(),
             ],
             'funnel' => collect(TransactionStatut::cases())
                 ->mapWithKeys(fn ($s) => [$s->value => ['label' => $s->label(), 'tone' => $s->tone(), 'n' => (int) ($funnel[$s->value] ?? 0)]])
@@ -132,32 +149,38 @@ class DashboardMetricsService
                 'topEvenements' => $topEvenements,
                 'remplissage' => $remplissage,
                 'transactionsEchouees' => Transaction::with('evenement:id,nom')
-                    ->whereIn('statut', [TransactionStatut::ECHOUE->value])->latest('updated_at')->limit(6)->get(),
+                    ->whereIn('statut', [TransactionStatut::ECHOUE->value])
+                    ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId))
+                    ->latest('updated_at')->limit(6)->get(),
                 'activityRecent' => AuditLog::with('user:id,name')->latest()->limit(6)->get(),
             ],
             'alerts' => [
                 'eventsWithoutSales' => Evenement::where('statut', EvenementStatut::OUVERT->value)
+                    ->when($eventId !== null, fn ($query) => $query->whereKey($eventId))
                     ->whereDoesntHave('transactions', fn ($q) => $q->whereIn('statut', $paid)->where('paid_at', '>=', $now->subDay()))
                     ->orderBy('date_debut')->limit(5)->get(['id', 'nom', 'date_debut']),
                 'retraitsRetard' => Retrait::whereIn('statut', $pendingStatuses)->where('created_at', '<=', $now->subHours(72))->count(),
-                'failedRate24h' => $this->failedRate(),
+                'failedRate24h' => $this->failedRate($eventId),
                 'stockFaible' => DB::table('evenement_type_billets')
                     ->join('evenements', 'evenements.id', '=', 'evenement_type_billets.evenement_id')
                     ->join('type_billets', 'type_billets.id', '=', 'evenement_type_billets.type_billet_id')
                     ->where('evenements.statut', EvenementStatut::OUVERT->value)
                     ->whereNull('evenements.deleted_at')
+                    ->when($eventId !== null, fn ($query) => $query->where('evenements.id', $eventId))
                     ->where('evenement_type_billets.nombre_billet', '>', 0)
                     ->whereRaw('evenement_type_billets.nombre_billet <= 0.1 * COALESCE(evenement_type_billets.quantite_initiale, evenement_type_billets.nombre_billet)')
-                    ->limit(5)->get(['evenements.nom', 'type_billets.nom_type', 'evenement_type_billets.nombre_billet']),
+                    ->limit(5)->get(['evenements.nom', 'type_billets.id as type_billet_id', 'type_billets.nom_type', 'evenement_type_billets.nombre_billet']),
             ],
         ];
     }
 
-    private function failedRate(): float
+    private function failedRate(?int $eventId = null): float
     {
         $since = now()->subDay();
-        $total = Transaction::where('created_at', '>=', $since)->count();
-        $failed = Transaction::where('created_at', '>=', $since)->where('statut', TransactionStatut::ECHOUE->value)->count();
+        $query = fn () => Transaction::where('created_at', '>=', $since)
+            ->when($eventId !== null, fn ($builder) => $builder->where('evenement_id', $eventId));
+        $total = $query()->count();
+        $failed = $query()->where('statut', TransactionStatut::ECHOUE->value)->count();
 
         return $total > 0 ? round($failed / $total * 100, 1) : 0.0;
     }

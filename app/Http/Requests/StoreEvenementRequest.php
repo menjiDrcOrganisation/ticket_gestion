@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Rules\FichierTeleverse;
+use App\Rules\TelephoneValide;
 use App\Services\EvenementCreationService;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
@@ -37,7 +38,7 @@ class StoreEvenementRequest extends FormRequest
                     $fail('Cette adresse e-mail est déjà utilisée par un compte qui n\'est pas un organisateur.');
                 }
             }],
-            'telephone' => [Rule::requiredIf(fn () => $nouvelOrganisateur && ! $this->organisateurExiste()), 'nullable', 'string', 'max:30'],
+            'telephone' => [Rule::requiredIf(fn () => $nouvelOrganisateur && ! $this->organisateurExiste()), 'nullable', 'string', 'max:30', new TelephoneValide],
 
             'adresse' => 'required|string|max:255',
             'salle' => 'required|string|max:255',
@@ -47,7 +48,7 @@ class StoreEvenementRequest extends FormRequest
             'heure_fin' => 'required|date_format:H:i',
 
             'ticket_type_id' => 'required|array|min:1',
-            'ticket_type_id.*' => 'required|integer|distinct|exists:type_billets,id',
+            'ticket_type_id.*' => ['required', 'integer', 'distinct', Rule::exists('type_billets', 'id')->where('actif', true)],
             'quantite' => 'required|array',
             'quantite.*' => 'nullable|integer|min:0|max:100000',
             'prix' => 'required|array',
@@ -60,6 +61,7 @@ class StoreEvenementRequest extends FormRequest
             'a_propos' => 'required|string|max:5000',
             'photo_affiche' => ['required', new FichierTeleverse('affiche')],
             'publier' => 'nullable|boolean',
+            'enregistrer_comme' => ['nullable', Rule::in(['brouillon'])],
         ];
     }
 

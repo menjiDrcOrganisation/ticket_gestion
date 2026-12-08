@@ -16,10 +16,11 @@
     </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Heure</th><th>Billet</th><th>Événement</th><th>Résultat</th><th>Entrées</th><th>Contrôleur</th></tr></thead>
+            <thead><tr><th>N°</th><th>Heure</th><th>Billet</th><th>Événement</th><th>Résultat</th><th>Entrées</th><th>Contrôleur</th></tr></thead>
             <tbody>
             @forelse($scans as $s)
                 <tr>
+                    <td class="text-ink-muted">{{ $scans->firstItem() + $loop->index }}</td>
                     <td class="whitespace-nowrap">{{ $s->created_at->format('d/m/Y H:i:s') }}</td>
                     <td><div class="font-medium">{{ $s->billet?->nom_auteur ?? 'Inconnu' }}</div><div class="font-mono text-xs text-ink-muted">{{ $s->code_scanne }}</div></td>
                     <td class="max-w-[180px] truncate">{{ $s->evenement?->nom ?? '—' }}</td>
@@ -28,7 +29,7 @@
                     <td>{{ $s->user?->name ?? '—' }}</td>
                 </tr>
             @empty
-                <tr><td colspan="6"><x-bo.empty title="Aucun passage enregistré" icon="qr-code"/></td></tr>
+                <tr><td colspan="7"><x-bo.empty title="Aucun passage enregistré" icon="qr-code"/></td></tr>
             @endforelse
             </tbody>
         </table>

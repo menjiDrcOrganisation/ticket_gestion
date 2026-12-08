@@ -8,13 +8,19 @@ use App\Http\Requests\TypeEvenement\UpdateTypeEvenementRequest;
 use App\Models\Evenement;
 use App\Models\TypeEvenement;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class TypeEvenementController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
-        $typeEvenements = TypeEvenement::orderBy('nom_type')
+        $validated = $request->validate(['q' => ['nullable', 'string', 'max:100']]);
+        $search = trim($validated['q'] ?? '');
+
+        $typeEvenements = TypeEvenement::query()
+            ->when($search !== '', fn ($query) => $query->where('nom_type', 'like', "%{$search}%"))
+            ->orderBy('nom_type')
             ->paginate(12)
             ->withQueryString();
 
@@ -22,7 +28,7 @@ class TypeEvenementController extends Controller
             fn ($t) => $t->setAttribute('evenements_count', Evenement::withTrashed()->where('type_evenement_id', $t->id)->count())
         );
 
-        return view('typeEvenement.index', compact('typeEvenements'));
+        return view('typeEvenement.index', compact('typeEvenements', 'search'));
     }
 
     public function store(StoreTypeEvenementRequest $request): RedirectResponse

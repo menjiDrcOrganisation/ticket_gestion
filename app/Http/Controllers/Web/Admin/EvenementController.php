@@ -13,6 +13,7 @@ use App\Models\Ressource;
 use App\Models\Scan;
 use App\Models\TypeBillet;
 use App\Models\TypeEvenement;
+use App\Rules\TelephoneValide;
 use App\Services\DashboardMetricsService;
 use App\Services\EvenementCreationService;
 use App\Services\EvenementMailService;
@@ -133,18 +134,30 @@ class EvenementController extends Controller
             ->when($request->filled('date_fin'), fn ($q) => $q->whereDate('date_debut', '<=', $request->query('date_fin')));
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
+        $typeEvenements = TypeEvenement::orderBy('nom_type')->get();
+        $typeEvenementName = trim((string) $request->query('type_evenement', ''));
+        $typeEvenement = $typeEvenements->first(fn (TypeEvenement $type) => mb_strtolower(trim($type->nom_type)) === mb_strtolower($typeEvenementName));
+
         return view('evenements.create', [
-            'typeBillets' => TypeBillet::orderBy('nom_type')->get(),
-            'typeEvenements' => TypeEvenement::orderBy('nom_type')->get(),
+            'typeBillets' => TypeBillet::where('actif', true)->orderBy('nom_type')->get(),
+            'typeEvenements' => $typeEvenements,
             'organisateurs' => Organisateur::with('user:id,name,email')->get()->sortBy('user.name'),
+            'typeEvenementId' => $typeEvenement?->id,
+            'typeEvenementNom' => $typeEvenement ? '' : $typeEvenementName,
         ]);
     }
 
     public function store(StoreEvenementRequest $request, EvenementCreationService $service, EvenementMailService $mails, NotificationDispatchService $notifications): RedirectResponse
     {
-        $creation = $service->create($request->validated(), true);
+        $validated = $request->validated();
+        $saveAsDraft = ($validated['enregistrer_comme'] ?? null) === 'brouillon';
+        if ($saveAsDraft) {
+            $validated['publier'] = false;
+        }
+
+        $creation = $service->create($validated, true);
         $evenement = $creation['evenement']->load('organisateur.user');
 
         $identifiantsScanneur = ['email' => $creation['scanneur_email'], 'mot_de_passe' => $creation['scanneur_code']];
@@ -160,9 +173,11 @@ class EvenementController extends Controller
             sprintf("Bonjour %s,\n\nL’événement « %s » vient d’être créé sur la plateforme.", $evenement->organisateur?->user?->name ?? '', $evenement->nom),
             'event_created', 'event-created-'.$evenement->id);
 
-        $message = $creation['organisateur_existant']
-            ? 'Événement créé et rattaché au compte organisateur existant.'
-            : 'Événement créé avec un nouveau compte organisateur.';
+        $message = $saveAsDraft
+            ? 'Événement enregistré comme brouillon. Il reste invisible sur le site jusqu’à sa publication.'
+            : ($creation['organisateur_existant']
+                ? 'Événement créé et rattaché au compte organisateur existant.'
+                : 'Événement créé avec un nouveau compte organisateur.');
 
         return redirect()->route('evenements.show', $evenement)
             ->with('scanneur_credentials', $identifiantsScanneur)
@@ -205,7 +220,7 @@ class EvenementController extends Controller
             'organisateur_id' => [$mode === 'existant' ? 'required' : 'nullable', 'integer', 'exists:organisateurs,id'],
             'nom_organisateur' => ['nullable', 'string', 'max:255'],
             'email_organisateur' => [$mode === 'nouveau' ? 'required' : 'nullable', 'email', 'max:255'],
-            'telephone' => ['nullable', 'string', 'max:30'],
+            'telephone' => ['nullable', 'string', 'max:30', new TelephoneValide],
         ]);
 
         $ancien = $evenement->organisateur?->user?->name;
@@ -233,7 +248,7 @@ class EvenementController extends Controller
             'transactions' => $evenement->transactions()->with('typeBillet')->latest()->limit(8)->get(),
             'scans' => Scan::with(['billet:id,nom_auteur,code_billet', 'user:id,name'])->where('evenement_id', $evenement->id)->latest('id')->limit(10)->get(),
             'scansRefuses' => Scan::where('evenement_id', $evenement->id)->where('resultat', Scan::REFUSE)->count(),
-            'typeBillets' => TypeBillet::orderBy('nom_type')->get(),
+            'typeBillets' => TypeBillet::where('actif', true)->orderBy('nom_type')->get(),
             'typeEvenements' => TypeEvenement::orderBy('nom_type')->get(),
             'organisateurs' => Organisateur::with('user:id,name,email')->get()->sortBy('user.name'),
         ]);
@@ -307,7 +322,7 @@ class EvenementController extends Controller
             'tarifs' => 'array',
             'tarifs.*.quantite_initiale' => 'required|integer|min:0|max:100000',
             'tarifs.*.prix_unitaire' => 'required|numeric|min:1',
-            'nouveau.type_billet_id' => ['nullable', 'integer', 'exists:type_billets,id',
+            'nouveau.type_billet_id' => ['nullable', 'integer', Rule::exists('type_billets', 'id')->where('actif', true),
                 Rule::unique('evenement_type_billets', 'type_billet_id')->where('evenement_id', $evenement->id)],
             'nouveau.quantite' => 'nullable|required_with:nouveau.type_billet_id|integer|min:1',
             'nouveau.prix_unitaire' => 'nullable|required_with:nouveau.type_billet_id|numeric|min:1',

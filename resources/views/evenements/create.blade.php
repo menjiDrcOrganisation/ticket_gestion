@@ -13,10 +13,10 @@
             <div class="card-body grid gap-4 sm:grid-cols-2">
                 <x-bo.field name="nom_evenement" label="Nom de l'événement" class="sm:col-span-2" :value="request('nom')" required placeholder="Ex. : Concert live à Kinshasa"/>
                 <div>
-                    <x-bo.select name="type_evenement_id" label="Type d'événement" :options="$typeEvenements->pluck('nom_type', 'id')" placeholder="— Choisir —" x-model="typeId"/>
+                    <x-bo.select name="type_evenement_id" label="Type d'événement" :options="$typeEvenements->pluck('nom_type', 'id')" :value="$typeEvenementId" placeholder="— Choisir —" x-model="typeId"/>
                     <button type="button" class="mt-1.5 text-xs font-medium text-kimia-text" @click="typeId = ''; newType = !newType" x-text="newType ? 'Choisir un type existant' : '+ Nouveau type'"></button>
                 </div>
-                <div x-show="newType" x-cloak><x-bo.field name="type_evenement_nom" label="Nouveau type" placeholder="Ex. : Stand-up"/></div>
+                <div x-show="newType" x-cloak><x-bo.field name="type_evenement_nom" label="Nouveau type" :value="$typeEvenementNom" placeholder="Ex. : Stand-up"/></div>
                 <x-bo.field name="date_debut" type="date" label="Date de début" required :min="now()->toDateString()"/>
                 <x-bo.field name="date_fin" type="date" label="Date de fin" required/>
                 <x-bo.field name="heure_debut" type="time" label="Heure d'ouverture" required/>
@@ -36,7 +36,7 @@
                     <div class="rounded-xl border p-4 transition" :class="t.active ? 'border-kimia-action/40 bg-kimia-soft/40' : 'border-line'">
                         <label class="flex cursor-pointer items-center gap-3">
                             <input type="checkbox" x-model="t.active" class="h-5 w-5 rounded border-line text-kimia-action focus:ring-kimia-action/30">
-                            <span class="font-display font-semibold" x-text="t.nom"></span>
+                            <span><span class="mr-2 font-mono text-xs text-ink-muted" x-text="`N° ${t.id}`"></span><span class="font-display font-semibold" x-text="t.nom"></span></span>
                         </label>
                         <div x-show="t.active" x-cloak class="mt-3 grid gap-3 sm:grid-cols-3">
                             <input type="hidden" name="ticket_type_id[]" :value="t.id" :disabled="!t.active">
@@ -102,7 +102,10 @@
                     <input type="checkbox" name="publier" value="1" @checked(old('publier', '1') === '1') class="mt-0.5 h-5 w-5 rounded border-line text-kimia-action focus:ring-kimia-action/30">
                     <span class="text-sm"><span class="font-semibold">Ouvrir la vente immédiatement</span><br><span class="text-ink-muted">Sinon l'événement reste en brouillon, invisible sur le site.</span></span>
                 </label>
-                <button class="btn-primary w-full py-3"><x-heroicon-o-check class="h-5 w-5"/> Créer l'événement</button>
+                <button type="submit" name="enregistrer_comme" value="brouillon" class="btn-outline w-full py-3">
+                    <x-heroicon-o-document-text class="h-5 w-5"/> Enregistrer comme brouillon
+                </button>
+                <button type="submit" class="btn-primary w-full py-3"><x-heroicon-o-check class="h-5 w-5"/> Créer l'événement</button>
                 <p class="text-center text-xs text-ink-muted">Un compte contrôleur dédié est créé pour le scan à l'entrée.</p>
             </div>
         </section>
@@ -138,8 +141,8 @@ function eventForm(mode) {
                 if (r.ok) this.lookup = await r.json();
             } catch (e) { /* la validation serveur reste la référence */ }
         },
-        typeId: @js((string) old('type_evenement_id', '')),
-        newType: @js((bool) old('type_evenement_nom')),
+        typeId: @js((string) old('type_evenement_id', $typeEvenementId ?? '')),
+        newType: @js((bool) old('type_evenement_nom', $typeEvenementNom !== '')),
         types: @js($typeBillets->map(fn ($t) => ['id' => $t->id, 'nom' => $t->nom_type])->values()).map(t => ({
             ...t, active: old.ids.includes(t.id), quantite: old.q[t.id] ?? '', prix: old.p[t.id] ?? '', devise: old.d[t.id] ?? 'CDF',
         })),

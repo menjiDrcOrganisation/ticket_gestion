@@ -10,7 +10,7 @@
     <x-slot:actions>
         <div class="inline-flex rounded-xl border border-line bg-white p-1">
             @foreach([7 => '7 jours', 30 => '30 jours', 90 => '90 jours'] as $days => $label)
-                <a href="{{ route('dashboard.admin.viewDash', ['days' => $days]) }}"
+                <a href="{{ route('dashboard.admin.viewDash', ['days' => $days, 'evenement_id' => $d['eventId']]) }}"
                    @class(['rounded-lg px-3 py-1.5 text-sm font-medium', 'bg-kimia-noir text-white' => $d['periodDays'] === $days, 'text-ink-muted hover:text-ink' => $d['periodDays'] !== $days])>{{ $label }}</a>
             @endforeach
         </div>
@@ -20,13 +20,33 @@
     </x-slot:actions>
 </x-bo.page-header>
 
+<form method="GET" action="{{ route('dashboard.admin.viewDash') }}" class="card mb-5 flex flex-wrap items-end gap-3 p-4">
+    <input type="hidden" name="days" value="{{ $d['periodDays'] }}">
+    <div class="min-w-[220px] flex-1">
+        <label for="evenement_id" class="label">Filtrer par événement</label>
+        <select id="evenement_id" name="evenement_id" class="input">
+            <option value="">Tous les événements</option>
+            @foreach($evenements as $evenement)
+                <option value="{{ $evenement->id }}" @selected($d['eventId'] === $evenement->id)>
+                    {{ $evenement->nom }}{{ $evenement->trashed() ? ' (archivé)' : '' }}
+                </option>
+            @endforeach
+        </select>
+    </div>
+    <button type="submit" class="btn-primary">Appliquer</button>
+    @if($d['eventId'] !== null)
+        <a href="{{ route('dashboard.admin.viewDash', ['days' => $d['periodDays']]) }}" class="btn-outline">Effacer le filtre</a>
+    @endif
+    <p class="w-full text-xs text-ink-muted">Les demandes, retraits et le journal d’activité restent affichés globalement.</p>
+</form>
+
 {{-- Alertes opérationnelles --}}
 @php
     $alerts = collect([
-        $k['billetsSansPdf'] ? ['warning', "{$k['billetsSansPdf']} commande(s) payée(s) sans billet PDF", route('transactions.index', ['statut' => 'paye_sans_billet'])] : null,
-        $k['emailsEnEchec'] ? ['warning', "{$k['emailsEnEchec']} billet(s) non reçu(s) par email", route('transactions.index', ['statut' => 'paye'])] : null,
+        $k['billetsSansPdf'] ? ['warning', "{$k['billetsSansPdf']} commande(s) payée(s) sans billet PDF", route('transactions.index', ['statut' => 'paye_sans_billet', 'evenement_id' => $d['eventId']])] : null,
+        $k['emailsEnEchec'] ? ['warning', "{$k['emailsEnEchec']} billet(s) non reçu(s) par email", route('transactions.index', ['statut' => 'paye', 'evenement_id' => $d['eventId']])] : null,
         $d['alerts']['retraitsRetard'] ? ['error', "{$d['alerts']['retraitsRetard']} demande(s) de retrait en attente depuis plus de 72 h", route('dmd_retrait.index', ['statut' => 'en_attente'])] : null,
-        $d['alerts']['failedRate24h'] >= 30 ? ['error', "Taux d'échec de paiement à {$d['alerts']['failedRate24h']} % sur 24 h : vérifier la passerelle", route('transactions.index', ['statut' => 'echoue'])] : null,
+        $d['alerts']['failedRate24h'] >= 30 ? ['error', "Taux d'échec de paiement à {$d['alerts']['failedRate24h']} % sur 24 h : vérifier la passerelle", route('transactions.index', ['statut' => 'echoue', 'evenement_id' => $d['eventId']])] : null,
     ])->filter();
 @endphp
 @if($alerts->isNotEmpty())
@@ -41,9 +61,9 @@
 @endif
 
 <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-    <x-bo.stat accent label="Chiffre d'affaires CDF" :value="Devise::CDF->format($k['caCDF'])" icon="banknotes" :trend="$k['caCDFVariation']" hint="vs période précédente"/>
-    <x-bo.stat label="Chiffre d'affaires USD" :value="Devise::USD->format($k['caUSD'])" icon="currency-dollar" :trend="$k['caUSDVariation']" hint="vs période précédente"/>
-    <x-bo.stat label="Billets vendus" :value="number_format($k['billetsVendus'], 0, ',', ' ')" icon="ticket" :trend="$k['billetsVariation']" :hint="$k['commandesPayees'] . ' commandes payées'"/>
+    <x-bo.stat accent label="Chiffre d'affaires CDF" :value="Devise::CDF->format($k['caCDF'])" icon="banknotes" :trend="$k['caCDFVariation']" :trend-unavailable="$k['caCDFVariation'] === null ? 'Variation non calculable : base précédente nulle' : null" hint="vs période précédente"/>
+    <x-bo.stat label="Chiffre d'affaires USD" :value="Devise::USD->format($k['caUSD'])" icon="currency-dollar" :trend="$k['caUSDVariation']" :trend-unavailable="$k['caUSDVariation'] === null ? 'Variation non calculable : base précédente nulle' : null" hint="vs période précédente"/>
+    <x-bo.stat label="Billets vendus" :value="number_format($k['billetsVendus'], 0, ',', ' ')" icon="ticket" :trend="$k['billetsVariation']" :trend-unavailable="$k['billetsVariation'] === null ? 'Variation non calculable : base précédente nulle' : null" :hint="$k['commandesPayees'] . ' commandes payées'"/>
     <x-bo.stat label="Événements ouverts" :value="$k['evenementsOuverts']" icon="calendar-days" :hint="$k['evenementsSuspendus'] . ' suspendu(s)'"/>
 </div>
 
@@ -105,10 +125,11 @@
         </div>
         <div class="overflow-x-auto">
             <table class="table">
-                <thead><tr><th>Événement</th><th>Statut</th><th class="text-right">Billets</th><th class="text-right">Encaissé</th></tr></thead>
+                <thead><tr><th>N°</th><th>Événement</th><th>Statut</th><th class="text-right">Billets</th><th class="text-right">Encaissé</th></tr></thead>
                 <tbody>
                 @forelse($d['lists']['topEvenements'] as $row)
                     <tr>
+                        <td class="text-ink-muted">{{ $loop->iteration }}</td>
                         <td><a href="{{ route('evenements.show', $row->evenement_id) }}" class="font-medium hover:text-kimia-text">{{ $row->evenement?->nom ?? '—' }}</a>
                             <div class="text-xs text-ink-muted">{{ $row->evenement?->date_debut?->translatedFormat('d M Y') }}</div></td>
                         <td>@if($row->evenement)<x-bo.status :value="$row->evenement->statut"/>@endif</td>
@@ -116,14 +137,14 @@
                         <td class="whitespace-nowrap text-right">{{ (Devise::tryFrom($row->devise) ?? Devise::CDF)->format($row->montant_total) }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="4"><x-bo.empty title="Aucune vente sur la période" icon="ticket"/></td></tr>
+                    <tr><td colspan="5"><x-bo.empty title="Aucune vente sur la période" icon="ticket"/></td></tr>
                 @endforelse
                 </tbody>
             </table>
         </div>
     </div>
     <div class="card">
-        <div class="card-header"><h2 class="card-title">Remplissage</h2><span class="text-xs text-ink-muted">ventes ouvertes / suspendues</span></div>
+        <div class="card-header"><h2 class="card-title">Remplissage</h2><span class="text-xs text-ink-muted">{{ $d['eventId'] !== null ? 'ventes / capacité' : 'ventes ouvertes / suspendues' }}</span></div>
         <div class="card-body space-y-4">
             @forelse($d['lists']['remplissage'] as $r)
                 <div>
@@ -141,7 +162,7 @@
             @if($d['alerts']['stockFaible']->isNotEmpty())
                 <div class="rounded-xl bg-warning-soft p-3 text-xs text-warning">
                     <div class="mb-1 font-semibold">Places presque épuisées</div>
-                    @foreach($d['alerts']['stockFaible'] as $s)<div>{{ $s->nom }} · {{ $s->nom_type }} : plus que {{ $s->nombre_billet }}</div>@endforeach
+                    @foreach($d['alerts']['stockFaible'] as $s)<div>{{ $s->nom }} · N° {{ $s->type_billet_id }} · {{ $s->nom_type }} : plus que {{ $s->nombre_billet }}</div>@endforeach
                 </div>
             @endif
         </div>
@@ -153,7 +174,7 @@
         <div class="card-header"><h2 class="card-title">Statut des commandes</h2></div>
         <div class="card-body space-y-2.5">
             @forelse($d['funnel'] as $value => $f)
-                <a href="{{ route('transactions.index', ['statut' => $value]) }}" class="flex items-center justify-between text-sm hover:opacity-80">
+                <a href="{{ route('transactions.index', ['statut' => $value, 'evenement_id' => $d['eventId']]) }}" class="flex items-center justify-between text-sm hover:opacity-80">
                     <span class="badge-{{ $f['tone'] }}">{{ $f['label'] }}</span><span class="font-semibold">{{ $f['n'] }}</span>
                 </a>
             @empty
@@ -189,7 +210,7 @@
         <div class="divide-y divide-line">
             @forelse($d['lists']['transactionsEchouees'] as $t)
                 <a href="{{ route('transactions.show', $t) }}" class="flex items-center justify-between gap-3 px-5 py-3 text-sm hover:bg-surface-raised/60">
-                    <div class="min-w-0"><div class="truncate font-medium">{{ $t->nom_complet_client }}</div><div class="truncate text-xs text-ink-muted">{{ $t->evenement?->nom }} · {{ $t->methode_paiement }}</div></div>
+                    <div class="min-w-0"><div class="truncate font-medium">{{ $t->nom_complet_client }}</div><div class="truncate text-xs text-ink-muted">{{ $t->evenement?->nom }} · {{ \App\Services\TicketPdfService::libellePaiement($t->methode_paiement) }}</div></div>
                     <span class="shrink-0 text-xs text-ink-muted">{{ $t->updated_at->diffForHumans(short: true) }}</span>
                 </a>
             @empty
