@@ -86,10 +86,12 @@ class MaishaPayGateway implements PaymentGateway
         }
 
         try {
-            $response = Http::timeout(20)->retry(2, 1000, throw: false)->acceptJson()->post($this->config['verify_url'], [
-                'transactionReference' => $transaction->reference,
+            // Transaction Lookup MaishaPay : POST …/transaction/rest/v2/check?useRef=1, notre référence dans « transactionId ».
+            $response = Http::timeout(20)->retry(2, 1000, throw: false)->acceptJson()->asJson()->post($this->lookupUrl(), [
+                'gatewayMode' => (int) ($this->config['mode'] ?? 1),
                 'publicApiKey' => $this->config['public_key'],
                 'secretApiKey' => $this->config['secret_key'],
+                'transactionId' => $transaction->reference,
             ]);
 
             if (! $response->successful()) {
@@ -97,16 +99,25 @@ class MaishaPayGateway implements PaymentGateway
             }
 
             $data = (array) $response->json();
+
+            // Ne jamais confirmer une commande avec la réponse d'une autre opération (autre référence, transfert B2C…).
+            $refRenvoyee = $data['originatingTransactionId'] ?? $data['transactionReference'] ?? null;
+            if ($refRenvoyee !== null && (string) $refRenvoyee !== $transaction->reference) {
+                return new PaymentVerification(PaymentVerification::UNREACHABLE, message: 'Référence fournisseur différente : '.$refRenvoyee, raw: $this->safe($data));
+            }
+            if (isset($data['transaction_type']) && ! str_contains(strtoupper((string) $data['transaction_type']), 'C2B')) {
+                return new PaymentVerification(PaymentVerification::UNREACHABLE, message: 'Type de transaction inattendu : '.$data['transaction_type'], raw: $this->safe($data));
+            }
+
             $status = $data['transactionStatus'] ?? $data['status'] ?? null;
-            $amount = $data['amount'] ?? $data['order']['amount'] ?? null;
-            $currency = $data['currency'] ?? $data['order']['currency'] ?? null;
+            [$amount, $currency] = self::montant($data);
 
             return new PaymentVerification(
                 self::successWord($status) ? PaymentVerification::SUCCESS
                     : (self::failedWord($status) ? PaymentVerification::FAILED : PaymentVerification::PENDING),
                 $amount !== null ? (float) $amount : null,
                 $currency ? strtoupper((string) $currency) : null,
-                $data['transactionId'] ?? null,
+                isset($data['transactionId']) ? (string) $data['transactionId'] : null,
                 $this->safe($data),
             );
         } catch (Throwable $e) {
@@ -147,6 +158,32 @@ class MaishaPayGateway implements PaymentGateway
                 ? 'URL de vérification (MOBILE_MONEY_VERIFY_URL) ou secret de callback (MOBILE_MONEY_CALLBACK_SECRET)'
                 : null,
         ]);
+    }
+
+    /**
+     * Montant et devise de la commande, hors frais MaishaPay : order.cost.amount (collecte),
+     * cost.amount (autres opérations), ou à plat. Jamais « total », qui inclut les frais.
+     *
+     * @return array{0: ?float, 1: ?string}
+     */
+    public static function montant(array $data): array
+    {
+        $cost = $data['order']['cost'] ?? $data['cost'] ?? null;
+        $amount = is_array($cost) ? ($cost['amount'] ?? null) : ($data['amount'] ?? $data['order']['amount'] ?? null);
+        $currency = is_array($cost) ? ($cost['currency'] ?? null) : ($data['currency'] ?? $data['order']['currency'] ?? null);
+
+        return [
+            is_numeric($amount) ? (float) $amount : null,
+            $currency ? strtoupper(trim((string) $currency)) : null,
+        ];
+    }
+
+    /** Recherche par référence marchand : useRef=1 est ajouté s'il manque à MOBILE_MONEY_VERIFY_URL. */
+    private function lookupUrl(): string
+    {
+        $url = (string) $this->config['verify_url'];
+
+        return str_contains($url, 'useRef=') ? $url : $url.(str_contains($url, '?') ? '&' : '?').'useRef=1';
     }
 
     /** Jamais de clés API dans les journaux. */

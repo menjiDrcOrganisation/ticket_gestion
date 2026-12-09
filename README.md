@@ -321,7 +321,7 @@ et régénère les PDF en échec. **Sans worker, les e-mails de billets ne parte
 | `PAYMENT_GATEWAY` | `maishapay`, `flexpay` ou `fake` (`fake` refusé hors local/tests) |
 | `PAYMENT_CALLBACK_BASE_URL` | URL publique utilisée pour les callbacks (tunnel, proxy) |
 | `MOBILE_MONEY_GATEWAY_MODE` | MaishaPay : `0` = test, `1` = production |
-| `MOBILE_MONEY_VERIFY_URL` | **Obligatoire** pour MaishaPay : sans elle, aucun paiement n'est confirmé |
+| `MOBILE_MONEY_VERIFY_URL` | **Obligatoire** pour MaishaPay : `https://marchand.maishapay.online/api/transaction/rest/v2/check` (« Transaction Lookup », recherche par notre référence). Sans elle, aucun paiement n'est confirmé : MaishaPay ne signe pas ses callbacks |
 | `MOBILE_MONEY_CALLBACK_SECRET` / `FLEXPAY_CALLBACK_SECRET` | Secret HMAC des callbacks (en-tête `X-Signature`) |
 | `FLEXPAY_MERCHANT`, `FLEXPAY_TOKEN`, `FLEXPAY_PAYMENT_URL`, `FLEXPAY_CHECK_URL` | FlexPay — URL à confirmer avec la documentation marchand |
 | `KIMIA_COMMISSION_RATE` | Commission plateforme (0 par défaut : **à valider par la direction**) |
