@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\User;
 
+use App\Rules\TelephoneValide;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -24,7 +25,7 @@ class StoreUserRequest extends FormRequest
             'email' => 'required|email|max:255|unique:users,email',
             'password' => ['required', Password::min(8)->letters()->numbers()],
             'role' => ['required', Rule::in($this->user()->rolesGerables())],
-            'telephone' => 'nullable|string|max:30',
+            'telephone' => ['nullable', 'string', 'max:30', new TelephoneValide],
         ];
     }
 }

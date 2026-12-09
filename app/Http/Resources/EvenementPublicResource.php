@@ -41,7 +41,7 @@ class EvenementPublicResource extends JsonResource
                 'a_propos' => $r->a_propos,
                 'photo_affiche' => $r->photo_affiche,
             ])->values(),
-            'type_billets' => $this->tarifs->map(fn ($t) => [
+            'type_billets' => $this->tarifs->filter(fn ($t) => $t->typeBillet?->actif)->map(fn ($t) => [
                 'id' => $t->type_billet_id,
                 'nom_type' => $t->typeBillet?->nom_type,
                 'prix_unitaire' => (float) $t->prix_unitaire,

@@ -51,7 +51,7 @@
             @foreach($stats['tarifs'] as $t)
                 @php($init = $t->quantite_initiale ?? $t->nombre_billet)
                 <div>
-                    <div class="mb-1.5 flex justify-between text-sm"><span class="font-medium">{{ $t->typeBillet?->nom_type }} <span class="text-xs text-ink-muted">· {{ $t->prixFormate() }}</span></span><span class="text-ink-muted">{{ $t->vendus() }}/{{ $init }}</span></div>
+                    <div class="mb-1.5 flex justify-between text-sm"><span class="font-medium">N° {{ $t->type_billet_id }} · {{ $t->typeBillet?->nom_type }} <span class="text-xs text-ink-muted">· {{ $t->prixFormate() }}</span></span><span class="text-ink-muted">{{ $t->vendus() }}/{{ $init }}</span></div>
                     <div class="h-2 rounded-full bg-surface-raised"><div class="h-full rounded-full bg-kimia-action" style="width: {{ $init ? min(100, round($t->vendus() / $init * 100)) : 0 }}%"></div></div>
                 </div>
             @endforeach
@@ -62,7 +62,7 @@
         <div class="divide-y divide-line">
             @forelse($stats['derniersAchats'] as $a)
                 <div class="flex items-center justify-between gap-3 px-5 py-3 text-sm">
-                    <div class="min-w-0"><div class="truncate font-medium">{{ $a->nom_complet_client }}</div><div class="text-xs text-ink-muted">{{ $a->nombre_billet }} × {{ $a->typeBillet?->nom_type }} · {{ $a->paid_at?->diffForHumans() }}</div></div>
+                    <div class="min-w-0"><div class="truncate font-medium">{{ $a->nom_complet_client }}</div><div class="text-xs text-ink-muted">{{ $a->nombre_billet }} × N° {{ $a->type_billet_id }} · {{ $a->typeBillet?->nom_type }} · {{ $a->paid_at?->diffForHumans() }}</div></div>
                     <span class="shrink-0 font-semibold">{{ $a->montantFormate() }}</span>
                 </div>
             @empty

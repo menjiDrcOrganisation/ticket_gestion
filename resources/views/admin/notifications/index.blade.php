@@ -14,6 +14,11 @@
 
 <div class="card mb-4">
     <x-bo.filters>
+        <div class="min-w-[220px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom, message, événement, groupe…"></div>
+        <x-bo.select name="statut" label="État" :options="['traitee' => 'Traitée', 'planifiee' => 'Planifiée', 'annulee' => 'Annulée', 'echec' => 'Avec échec', 'a_traiter' => 'À traiter']" :value="$status" placeholder="Tous" class="w-40"/>
+        <x-bo.select name="trigger" label="Déclencheur" :options="$triggers->mapWithKeys(fn ($trigger) => [$trigger => $declencheurs[$trigger] ?? $trigger])" :value="request('trigger')" placeholder="Tous" class="w-44"/>
+        <x-bo.select name="event_id" label="Événement" :options="$events->pluck('nom', 'id')" :value="request('event_id')" placeholder="Tous" class="w-48"/>
+        <x-bo.select name="group_id" label="Groupe" :options="$groups->pluck('name', 'id')" :value="request('group_id')" placeholder="Tous" class="w-44"/>
         <div><label class="label">Créées du</label><input type="date" name="date_debut" value="{{ $dateDebut }}" class="input"></div>
         <div><label class="label">Au</label><input type="date" name="date_fin" value="{{ $dateFin }}" class="input"></div>
         <button type="submit" formaction="{{ route('admin.notifications.report') }}" formmethod="get" class="btn-outline btn-sm h-[42px] px-4"><x-heroicon-o-printer class="h-4 w-4"/> Rapport</button>
@@ -66,10 +71,11 @@
                 <p class="whitespace-pre-line px-5 py-4 text-sm text-ink-muted">{{ $campaign->message }}</p>
                 <div class="overflow-x-auto">
                     <table class="table">
-                        <thead><tr><th>Destinataire</th><th>E-mail</th><th>SMS</th></tr></thead>
+                        <thead><tr><th>N°</th><th>Destinataire</th><th>E-mail</th><th>SMS</th></tr></thead>
                         <tbody>
                         @foreach($campaign->recipients as $r)
                             <tr>
+                                <td class="text-ink-muted">{{ $loop->iteration }}</td>
                                 <td><div class="font-medium">{{ $r->name ?: '—' }}</div><div class="text-xs text-ink-muted">{{ $r->email }} {{ $r->phone }}</div></td>
                                 <td><span class="badge-{{ $tons[$r->email_status] ?? 'neutral' }}">{{ $libelles[$r->email_status] ?? $r->email_status }}</span>@if($r->email_error)<div class="max-w-xs text-xs text-kimia-text">{{ \Illuminate\Support\Str::limit($r->email_error, 120) }}</div>@endif</td>
                                 <td><span class="badge-{{ $tons[$r->sms_status] ?? 'neutral' }}">{{ $libelles[$r->sms_status] ?? $r->sms_status }}</span>@if($r->sms_error)<div class="max-w-xs text-xs text-kimia-text">{{ \Illuminate\Support\Str::limit($r->sms_error, 120) }}</div>@endif</td>

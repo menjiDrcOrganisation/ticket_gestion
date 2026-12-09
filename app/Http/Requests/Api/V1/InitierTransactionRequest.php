@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Api\V1;
 
 use App\Enums\Devise;
+use App\Rules\TelephoneValide;
 use App\Services\Payments\PaymentGatewayManager;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -35,7 +36,7 @@ class InitierTransactionRequest extends FormRequest
             'type_billet' => 'required|integer',
             'nombre_reel' => 'required|integer|min:1|max:'.(int) config('kimia.max_billets_par_achat', 20),
             'nom_complet_client' => 'required|string|min:2|max:120',
-            'numero_client' => ['required', 'string', 'regex:/^\+?[0-9]{9,15}$/'],
+            'numero_client' => ['required', 'string', new TelephoneValide],
             'email_client' => 'nullable|email:rfc|max:190',
             'service' => ['required', Rule::in(config('kimia.payments.services'))],
             'devise' => ['required', Rule::in(Devise::values())],
@@ -47,7 +48,6 @@ class InitierTransactionRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'numero_client.regex' => 'Numéro de téléphone invalide.',
             'nombre_reel.max' => 'Maximum :max billets par achat.',
             'service.in' => 'Opérateur Mobile Money non pris en charge.',
             'idempotency_key.*' => 'Clé d\'idempotence invalide (8 à 64 caractères : lettres, chiffres, - ou _).',

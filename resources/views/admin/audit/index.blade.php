@@ -5,6 +5,7 @@
 <x-bo.page-header title="Journal d'audit" subtitle="Toutes les actions sensibles du back-office, avec leur auteur"/>
 <div class="card">
     <x-bo.filters>
+        <div class="min-w-[220px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Auteur, adresse IP, action, route…"></div>
         <x-bo.select name="action" label="Action" :options="$actions->combine($actions)" :value="request('action')" placeholder="Toutes" class="w-40"/>
         <x-bo.select name="entity_type" label="Objet" :options="$entityTypes->combine($entityTypes)" :value="request('entity_type')" placeholder="Tous" class="w-44"/>
         <x-bo.select name="user_id" label="Auteur" :options="$users->pluck('name', 'id')" :value="request('user_id')" placeholder="Tous" class="w-48"/>
@@ -13,10 +14,11 @@
     </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Date</th><th>Auteur</th><th>Action</th><th>Objet</th><th>Route</th><th>Code</th><th></th></tr></thead>
+            <thead><tr><th>N°</th><th>Date</th><th>Auteur</th><th>Action</th><th>Objet</th><th>Route</th><th>Code</th><th></th></tr></thead>
             <tbody>
             @forelse($logs as $log)
                 <tr x-data="{ open: false }">
+                    <td class="text-ink-muted">{{ $logs->firstItem() + $loop->index }}</td>
                     <td class="whitespace-nowrap text-xs">{{ $log->created_at->format('d/m/Y H:i:s') }}</td>
                     <td>{{ $log->user?->name ?? '—' }}<div class="text-xs text-ink-muted">{{ $log->ip_address }}</div></td>
                     <td><span class="badge-{{ match($log->action) { 'delete', 'refund' => 'danger', 'status_change' => 'warning', 'create' => 'success', default => 'neutral' } }}">{{ $log->action }}</span></td>
@@ -34,7 +36,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="7"><x-bo.empty title="Aucune entrée" icon="shield-check"/></td></tr>
+                <tr><td colspan="8"><x-bo.empty title="Aucune entrée" icon="shield-check"/></td></tr>
             @endforelse
             </tbody>
         </table>

@@ -56,12 +56,12 @@
             @if($section['title'])<h2>{{ $section['title'] }}</h2>@endif
             <div class="table-wrap">
                 <table>
-                    <thead><tr>@foreach($section['columns'] as $label)<th>{{ $label }}</th>@endforeach</tr></thead>
+                    <thead><tr><th>N°</th>@foreach($section['columns'] as $label)<th>{{ $label }}</th>@endforeach</tr></thead>
                     <tbody>
                         @forelse($section['rows'] as $row)
-                            <tr>@foreach($row as $value)<td>{{ $value ?? '—' }}</td>@endforeach</tr>
+                            <tr><td>{{ $loop->iteration }}</td>@foreach($row as $value)<td>{{ $value ?? '—' }}</td>@endforeach</tr>
                         @empty
-                            <tr><td colspan="{{ count($section['columns']) }}">Aucune donnée ne correspond aux filtres.</td></tr>
+                            <tr><td colspan="{{ count($section['columns']) + 1 }}">Aucune donnée ne correspond aux filtres.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

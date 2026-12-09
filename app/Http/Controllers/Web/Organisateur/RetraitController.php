@@ -10,6 +10,7 @@ use App\Services\OrganisateurBalanceService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -20,10 +21,33 @@ class RetraitController extends Controller
         $organisateur = $request->user()->organisateur;
         abort_unless($organisateur, 403);
 
+        $validated = $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'statut' => ['nullable', Rule::in(array_column(RetraitStatut::cases(), 'value'))],
+            'devise' => ['nullable', Rule::in(['CDF', 'USD'])],
+            'date_debut' => ['nullable', 'date'],
+            'date_fin' => ['nullable', 'date', 'after_or_equal:date_debut'],
+        ]);
+        $search = trim($validated['q'] ?? '');
+        $status = $validated['statut'] ?? '';
+        $query = Retrait::where('organisateur_id', $organisateur->id)
+            ->when($search !== '', fn ($q) => $q->where(fn ($retraits) => $retraits
+                ->where('nom_detenteur', 'like', "%{$search}%")
+                ->orWhere('reference_paiement', 'like', "%{$search}%")
+                ->orWhere('motif_refus', 'like', "%{$search}%")))
+            ->when($status !== '', fn ($q) => $q->where('statut', $status))
+            ->when(isset($validated['devise']), fn ($q) => $q->where('devise', $validated['devise']))
+            ->when(isset($validated['date_debut']), fn ($q) => $q->whereDate('created_at', '>=', $validated['date_debut']))
+            ->when(isset($validated['date_fin']), fn ($q) => $q->whereDate('created_at', '<=', $validated['date_fin']));
+
         return view('retraits.index', [
-            'retraits' => Retrait::where('organisateur_id', $organisateur->id)->latest()->paginate(15),
+            'retraits' => $query->latest()->paginate(15)->withQueryString(),
             'soldes' => $balances->forOrganisateur($organisateur),
             'commission' => (float) config('kimia.commission_rate'),
+            'search' => $search,
+            'status' => $status,
+            'dateDebut' => $validated['date_debut'] ?? '',
+            'dateFin' => $validated['date_fin'] ?? '',
         ]);
     }
 

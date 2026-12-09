@@ -5,6 +5,11 @@
 <x-bo.page-header title="Types d'événement" subtitle="Concert, match, conférence, stand-up…">
     <x-slot:actions>@can('gerer')<button class="btn-primary" @click="$dispatch('open-modal', 'create')"><x-heroicon-o-plus class="h-4 w-4"/> Ajouter un type</button>@endcan</x-slot:actions>
 </x-bo.page-header>
+<div class="card mb-4">
+    <x-bo.filters>
+        <div class="min-w-[240px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Nom du type d'événement"></div>
+    </x-bo.filters>
+</div>
 <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
     @forelse($typeEvenements as $te)
         <div class="card flex items-center justify-between p-5" x-data>

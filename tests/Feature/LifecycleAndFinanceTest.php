@@ -12,6 +12,7 @@ use App\Models\Transaction;
 use App\Services\DashboardMetricsService;
 use App\Services\TicketPurchaseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
@@ -163,5 +164,74 @@ class LifecycleAndFinanceTest extends TestCase
         $this->assertSame(20000.0, $k['caCDF']);
         $this->assertSame(30.0, $k['caUSD']);
         $this->assertSame(5, $k['billetsVendus']);
+    }
+
+    public function test_le_tableau_de_bord_filtre_les_indicateurs_commerciaux_par_evenement(): void
+    {
+        $cdf = $this->evenementEnVente(prix: 10000);
+        $usd = $this->evenementEnVente(prix: 10, devise: 'USD');
+        $transaction = $this->vendre($cdf, 2);
+        $this->vendre($usd, 3, '+243810000002');
+
+        $data = app(DashboardMetricsService::class)->adminData(30, $cdf->id);
+
+        $this->assertSame(20000.0, $data['kpis']['caCDF']);
+        $this->assertSame(0.0, $data['kpis']['caUSD']);
+        $this->assertSame(2, $data['kpis']['billetsVendus']);
+        $this->assertSame([$cdf->id], $data['lists']['topEvenements']->pluck('evenement_id')->map(fn ($id) => (int) $id)->unique()->values()->all());
+        $this->assertSame('MaishaPay', (new Transaction(['gateway' => 'maishapay']))->gatewayLabel());
+        $this->assertSame('FlexPay', (new Transaction(['gateway' => 'flexpay']))->gatewayLabel());
+
+        $this->actingAs($this->admin())
+            ->get(route('dashboard.admin.viewDash', ['evenement_id' => $cdf->id, 'days' => 30]))
+            ->assertOk()
+            ->assertSee($cdf->nom)
+            ->assertSee('value="'.$cdf->id.'" selected', false);
+
+        $this->actingAs($this->admin())
+            ->get(route('transactions.show', $transaction))
+            ->assertOk()
+            ->assertSee('M-Pesa')
+            ->assertSee('Simulation')
+            ->assertSee('Fournisseur de paiement');
+    }
+
+    public function test_les_variations_comparent_des_periodes_exclusives_de_sept_et_trente_jours(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-07 12:00:00'));
+        $evenement = $this->evenementEnVente(stock: 100);
+
+        $ventesPrecedentes30 = $this->vendre($evenement, 4);
+        $ventesPrecedentes30->update(['paid_at' => Carbon::parse('2026-10-20 12:00:00')]);
+        $borne30 = $this->vendre($evenement, 1);
+        $borne30->update(['paid_at' => Carbon::parse('2026-11-08 00:00:00')]);
+        $ventesPrecedentes7 = $this->vendre($evenement, 2);
+        $ventesPrecedentes7->update(['paid_at' => Carbon::parse('2026-11-30 12:00:00')]);
+        $borne7 = $this->vendre($evenement, 3);
+        $borne7->update(['paid_at' => Carbon::parse('2026-12-01 00:00:00')]);
+        $ventesCourantes = $this->vendre($evenement, 5);
+        $ventesCourantes->update(['paid_at' => Carbon::parse('2026-12-05 12:00:00')]);
+
+        $metrics = app(DashboardMetricsService::class);
+
+        $metrics7Jours = $metrics->adminData(7)['kpis'];
+        $metrics30Jours = $metrics->adminData(30)['kpis'];
+
+        $this->assertSame(300.0, $metrics7Jours['billetsVariation']);
+        $this->assertSame(300.0, $metrics7Jours['caCDFVariation']);
+        $this->assertSame(175.0, $metrics30Jours['billetsVariation']);
+        $this->assertSame(175.0, $metrics30Jours['caCDFVariation']);
+    }
+
+    public function test_une_variation_sans_base_precedente_est_expliquee_dans_le_tableau_de_bord(): void
+    {
+        $evenement = $this->evenementEnVente();
+        $this->vendre($evenement, 1);
+        $admin = $this->admin();
+
+        $this->actingAs($admin)
+            ->get(route('dashboard.admin.viewDash', ['days' => 7]))
+            ->assertOk()
+            ->assertSee('Variation non calculable : base précédente nulle');
     }
 }

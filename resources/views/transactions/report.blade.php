@@ -80,24 +80,25 @@
         <table>
             <thead>
                 <tr>
-                    <th>Date</th><th>Référence</th><th>Client</th><th>Événement</th><th>Catégorie</th>
-                    <th class="amount">Montant</th><th>Moyen de paiement</th><th>Statut</th>
+                    <th>N°</th><th>Date</th><th>Référence</th><th>Client</th><th>Événement</th><th>Catégorie</th>
+                    <th class="amount">Montant</th><th>Fournisseur / moyen de paiement</th><th>Statut</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($transactions as $transaction)
                     <tr>
+                        <td>{{ $loop->iteration }}</td>
                         <td>{{ $transaction->created_at->format('d/m/Y H:i') }}</td>
                         <td>{{ $transaction->reference }}</td>
                         <td>{{ $transaction->nom_complet_client ?: '—' }}<br>{{ $transaction->numero_telephone }}</td>
                         <td>{{ $transaction->evenement?->nom ?? '—' }}</td>
-                        <td>{{ $transaction->typeBillet?->nom_type ?? '—' }}</td>
+                        <td>{{ $transaction->type_billet_id ? 'N° '.$transaction->type_billet_id.' · ' : '' }}{{ $transaction->typeBillet?->nom_type ?? '—' }}</td>
                         <td class="amount">{{ $transaction->montantFormate() }}</td>
-                        <td>{{ $transaction->methode_paiement ?? '—' }}<br>{{ ucfirst((string) $transaction->gateway) }}</td>
+                        <td>{{ \App\Services\TicketPdfService::libellePaiement($transaction->methode_paiement) }}<br>{{ $transaction->gatewayLabel() }}</td>
                         <td>{{ $transaction->statut?->label() ?? '—' }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="8">Aucune transaction pour cette période et ces filtres.</td></tr>
+                    <tr><td colspan="9">Aucune transaction pour cette période et ces filtres.</td></tr>
                 @endforelse
             </tbody>
         </table>
