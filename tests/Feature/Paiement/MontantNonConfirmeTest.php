@@ -67,7 +67,7 @@ class MontantNonConfirmeTest extends TestCase
         ], $config)]);
         Http::fake([
             'maisha.test/pay' => Http::response(['transactionStatus' => 'PENDING']),
-            'maisha.test/verify' => Http::response($verification ?? []),
+            'maisha.test/verify*' => Http::response($verification ?? []),
         ]);
 
         $evenement = $this->evenementEnVente();

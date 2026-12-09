@@ -12,6 +12,7 @@ use App\Models\Evenement;
 use App\Models\EvenementTypeBillet;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\Payments\MaishaPayGateway;
 use App\Services\Payments\PaymentGatewayManager;
 use App\Services\Payments\PaymentVerification;
 use Illuminate\Contracts\Cache\Lock;
@@ -350,11 +351,9 @@ class TicketPurchaseService
         if (! $gateway->canVerify()) {
             // Sans API de vérification, seul un callback signé (ou le mode local assoupli) fait foi.
             if ($authentic === true || $this->relaxedLocal()) {
-                $fallback = new PaymentVerification(
-                    $gateway->callbackStatus($payload),
-                    isset($payload['amount']) ? (float) $payload['amount'] : null,
-                    isset($payload['currency']) ? strtoupper((string) $payload['currency']) : null,
-                );
+                // Montant à plat, ou order.cost / cost (format MaishaPay) : jamais le total frais compris.
+                [$montant, $devise] = MaishaPayGateway::montant($payload);
+                $fallback = new PaymentVerification($gateway->callbackStatus($payload), $montant, $devise);
             }
         }
 
