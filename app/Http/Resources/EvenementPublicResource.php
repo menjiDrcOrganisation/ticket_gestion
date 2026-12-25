@@ -33,7 +33,10 @@ class EvenementPublicResource extends JsonResource
                 'accroche' => $ressource->phrase_accroche,
                 'a_propos' => $ressource->a_propos,
             ] : null,
-            'affiche_url' => $ressource?->photo_affiche ? Storage::disk('public')->url($ressource->photo_affiche) : null,
+            'affiche_url' => $ressource?->photo_affiche
+                && Storage::disk('public')->exists($ressource->photo_affiche)
+                    ? Storage::disk('public')->url($ressource->photo_affiche)
+                    : asset('brand/kimia-symbole-rouge.png'),
             // compatibilité avec le front existant
             'ressource' => $this->ressource->map(fn ($r) => [
                 'nom_artiste' => $r->nom_artiste,

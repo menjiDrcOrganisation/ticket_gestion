@@ -11,7 +11,7 @@
 </x-bo.page-header>
 <div class="mb-5 flex flex-wrap gap-2">
     <a href="{{ route('user.index') }}" @class(['btn-sm rounded-full', 'btn-dark' => ! request('role'), 'btn-outline' => request('role')])>Tous · {{ $compteurs->sum() }}</a>
-    @foreach($roles as $k => $l)<a href="{{ route('user.index', ['role' => $k]) }}" @class(['btn-sm rounded-full', 'btn-dark' => request('role') === $k, 'btn-outline' => request('role') !== $k])>{{ $l }} · {{ $compteurs[$k] ?? 0 }}</a>@endforeach
+    @foreach($gerables as $k => $l)<a href="{{ route('user.index', ['role' => $k]) }}" @class(['btn-sm rounded-full', 'btn-dark' => request('role') === $k, 'btn-outline' => request('role') !== $k])>{{ $l }} · {{ $compteurs[$k] ?? 0 }}</a>@endforeach
 </div>
 <div class="card">
     <x-bo.filters>@if(request('role'))<input type="hidden" name="role" value="{{ request('role') }}">@endif

@@ -28,7 +28,7 @@
                     <td>
                         <div class="flex min-w-[210px] items-center gap-3">
                             @if($dm->affiche)
-                                <img src="{{ Storage::disk('public')->url($dm->affiche) }}" class="h-12 w-12 shrink-0 rounded-lg object-cover" alt="Affiche de {{ $dm->nom_evenement }}">
+                                <img src="{{ Storage::disk('public')->url($dm->affiche) }}" data-event-image class="h-12 w-12 shrink-0 rounded-lg object-cover" alt="Affiche de {{ $dm->nom_evenement }}">
                             @else
                                 <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-surface-raised text-ink-muted"><x-heroicon-o-calendar-days class="h-5 w-5"/></span>
                             @endif
@@ -81,7 +81,7 @@
                                     </div>
                                 </div>
                                 @if($dm->affiche)
-                                    <img src="{{ Storage::disk('public')->url($dm->affiche) }}" class="w-full rounded-xl object-cover" alt="Affiche de {{ $dm->nom_evenement }}">
+                                    <img src="{{ Storage::disk('public')->url($dm->affiche) }}" data-event-image class="w-full rounded-xl object-cover" alt="Affiche de {{ $dm->nom_evenement }}">
                                 @else
                                     <div class="flex min-h-40 items-center justify-center rounded-xl bg-surface-raised text-ink-muted"><x-heroicon-o-photo class="h-8 w-8"/></div>
                                 @endif

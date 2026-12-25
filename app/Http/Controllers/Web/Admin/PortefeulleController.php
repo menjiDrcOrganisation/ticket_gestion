@@ -21,11 +21,14 @@ class PortefeulleController extends Controller
 
         $ventes = $this->ventesParEvenement($request, $search);
         $parEvenement = (clone $ventes)
-            ->groupBy('evenements.id', 'evenements.nom', 'evenements.date_debut', 'evenements.statut')
+            ->groupBy('evenements.id', 'evenements.nom', 'evenements.date_debut', 'evenements.statut', 'users.name')
             ->selectRaw("evenements.id, evenements.nom, evenements.date_debut, evenements.statut as evenement_statut,
+                users.name as organisateur_nom,
                 SUM(CASE WHEN transactions.devise = 'CDF' THEN transactions.montant ELSE 0 END) as cdf,
                 SUM(CASE WHEN transactions.devise = 'USD' THEN transactions.montant ELSE 0 END) as usd,
-                SUM(transactions.nombre_billet) as billets")
+                SUM(transactions.nombre_billet) as billets,
+                COALESCE((SELECT SUM(etb.quantite_initiale) FROM evenement_type_billets etb WHERE etb.evenement_id = evenements.id), 0) as disponibles,
+                COALESCE((SELECT SUM(etb.nombre_billet) FROM evenement_type_billets etb WHERE etb.evenement_id = evenements.id), 0) as restants")
             ->orderByDesc('evenements.date_debut')
             ->paginate(15, ['*'], 'evenements_page')
             ->withQueryString();
@@ -66,11 +69,14 @@ class PortefeulleController extends Controller
         $search = trim((string) $request->query('q', ''));
         $organisateurSearch = trim((string) $request->query('organisateur_q', ''));
         $ventes = $this->ventesParEvenement($request, $search)
-            ->groupBy('evenements.id', 'evenements.nom', 'evenements.date_debut', 'evenements.statut')
+            ->groupBy('evenements.id', 'evenements.nom', 'evenements.date_debut', 'evenements.statut', 'users.name')
             ->selectRaw("evenements.id, evenements.nom, evenements.date_debut, evenements.statut as evenement_statut,
+                users.name as organisateur_nom,
                 SUM(CASE WHEN transactions.devise = 'CDF' THEN transactions.montant ELSE 0 END) as cdf,
                 SUM(CASE WHEN transactions.devise = 'USD' THEN transactions.montant ELSE 0 END) as usd,
-                SUM(transactions.nombre_billet) as billets")
+                SUM(transactions.nombre_billet) as billets,
+                COALESCE((SELECT SUM(etb.quantite_initiale) FROM evenement_type_billets etb WHERE etb.evenement_id = evenements.id), 0) as disponibles,
+                COALESCE((SELECT SUM(etb.nombre_billet) FROM evenement_type_billets etb WHERE etb.evenement_id = evenements.id), 0) as restants")
             ->orderByDesc('evenements.date_debut')
             ->get();
 
@@ -116,12 +122,14 @@ class PortefeulleController extends Controller
                 ],
                 [
                     'title' => 'Encaissements par événement',
-                    'columns' => ['Événement', 'Date', 'Statut', 'Billets', 'CDF', 'USD'],
+                    'columns' => ['Événement', 'Date', 'Organisateur', 'Billets vendus', 'Billets disponibles', 'Billets restants', 'CDF', 'USD'],
                     'rows' => $ventes->map(fn ($vente) => [
                         $vente->nom,
                         \Illuminate\Support\Carbon::parse($vente->date_debut)->format('d/m/Y'),
-                        $vente->evenement_statut,
-                        $vente->billets,
+                        $vente->organisateur_nom ?? 'Non attribué',
+                        (int) $vente->billets,
+                        (int) $vente->disponibles,
+                        (int) $vente->restants,
                         \App\Enums\Devise::CDF->format($vente->cdf),
                         \App\Enums\Devise::USD->format($vente->usd),
                     ])->all(),
@@ -141,6 +149,8 @@ class PortefeulleController extends Controller
 
         return Transaction::query()
             ->join('evenements', 'evenements.id', '=', 'transactions.evenement_id')
+            ->leftJoin('organisateurs', 'organisateurs.id', '=', 'evenements.organisateur_id')
+            ->leftJoin('users', 'users.id', '=', 'organisateurs.user_id')
             ->whereIn('transactions.statut', TransactionStatut::paidValues())
             ->when($search !== '', fn ($q) => $q->where('evenements.nom', 'like', "%{$search}%"))
             ->when($request->filled('date_debut'), fn ($q) => $q->whereDate('transactions.created_at', '>=', $request->query('date_debut')))

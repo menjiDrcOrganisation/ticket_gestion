@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Web\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\User\StoreUserRequest;
 use App\Http\Requests\User\UpdateUserRequest;
+use App\Mail\EnvoiMotDePasseMail;
 use App\Models\Admin;
 use App\Models\Organisateur;
 use App\Models\Scanneur;
 use App\Models\User;
+use App\Services\EmailDeliveryService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,28 +24,35 @@ class UserController extends Controller
         $validated = $request->validate(['actif' => ['nullable', Rule::in(['actif', 'desactive'])]]);
         $search = trim((string) $request->query('q', ''));
         $status = $validated['actif'] ?? '';
+        $gerables = $request->user()->rolesGerables();
 
         $users = User::query()
+            ->whereIn('role', $gerables)
             ->when($search !== '', fn ($q) => $q->where(fn ($s) => $s->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")))
-            ->when(in_array($request->query('role'), ['super_admin', 'admin', 'organisateur', 'scanneur'], true), fn ($q) => $q->where('role', $request->query('role')))
+            ->when(in_array($request->query('role'), $gerables, true), fn ($q) => $q->where('role', $request->query('role')))
             ->when($status !== '', fn ($q) => $q->where('actif', $status === 'actif'))
             ->orderBy('role')->orderBy('name')
             ->paginate(15)
             ->withQueryString();
 
+        $compteurs = User::query()->whereIn('role', $gerables)
+            ->groupBy('role')->selectRaw('role, COUNT(*) as n')->pluck('n', 'role');
+
         return view('users.index', [
             'users' => $users,
             'search' => $search,
             'status' => $status,
-            'compteurs' => User::groupBy('role')->selectRaw('role, COUNT(*) as n')->pluck('n', 'role'),
+            'compteurs' => $compteurs,
         ]);
     }
 
-    public function store(StoreUserRequest $request): RedirectResponse
+    public function store(StoreUserRequest $request, EmailDeliveryService $emailDelivery): RedirectResponse
     {
         $v = $request->validated();
+        $motDePasseTemporaire = $v['password'];
+        $userCree = null;
 
-        DB::transaction(function () use ($v) {
+        DB::transaction(function () use ($v, &$userCree) {
             $user = User::create([
                 'name' => $v['name'],
                 'email' => $v['email'],
@@ -58,7 +67,24 @@ class UserController extends Controller
                 User::ROLE_ORGANISATEUR => Organisateur::create(['user_id' => $user->id, 'telephone' => $v['telephone'] ?? '']),
                 User::ROLE_SCANNEUR => Scanneur::create(['user_id' => $user->id]),
             };
+            $userCree = $user;
         });
+
+        if ($userCree) {
+            $emailDelivery->send(
+                new EnvoiMotDePasseMail(
+                    $userCree->name,
+                    $userCree->email,
+                    $motDePasseTemporaire,
+                    route('login'),
+                    '',
+                    '',
+                    null
+                ),
+                $userCree->email,
+                true
+            );
+        }
 
         return back()->with('success', 'Compte créé.');
     }

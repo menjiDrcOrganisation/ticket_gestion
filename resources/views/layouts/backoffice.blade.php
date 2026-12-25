@@ -13,8 +13,31 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @stack('head')
 </head>
-<body x-data="{ sidebarOpen: false }" class="min-h-screen">
+<body x-data="{ sidebarOpen: false }" data-event-image-fallback="{{ asset('brand/kimia-symbole-rouge.png') }}" class="min-h-screen">
+<div id="page-loader" class="page-loader" role="status" aria-live="polite" aria-label="Chargement de la page">
+    <div class="page-loader-card">
+        <div class="skeleton h-7 w-52"></div>
+        <div class="grid gap-3 sm:grid-cols-3">
+            <div class="skeleton h-24"></div>
+            <div class="skeleton h-24"></div>
+            <div class="skeleton h-24"></div>
+        </div>
+        <div class="skeleton h-10 w-full"></div>
+        <div class="space-y-2">
+            <div class="skeleton h-4 w-full"></div>
+            <div class="skeleton h-4 w-5/6"></div>
+            <div class="skeleton h-4 w-2/3"></div>
+        </div>
+    </div>
+</div>
 @php($user = auth()->user())
+@if($user->canSupervise())
+    @php($nDemandesEvenement = \App\Models\DemandeEvenement::where('statut', 'en_attente')->count())
+    @php($nDemandesRetrait = \App\Models\Retrait::where('statut', \App\Enums\RetraitStatut::EN_ATTENTE->value)->count())
+@else
+    @php($nDemandesEvenement = 0)
+    @php($nDemandesRetrait = 0)
+@endif
 <div class="flex h-screen overflow-hidden">
 
     {{-- ============ SIDEBAR ============ --}}
@@ -43,14 +66,16 @@
                 <x-bo.nav-link route="referentiels.index" :match="['referentiels.*', 'type_billet.*', 'typeEvenement.*']" icon="squares-2x2">Référentiels</x-bo.nav-link>
 
                 <h3 class="nav-section">Opérations</h3>
-                <x-bo.nav-link route="demandeEvenement.index" match="demandeEvenement.*" icon="inbox-arrow-down">Demandes d'événement</x-bo.nav-link>
-                <x-bo.nav-link route="dmd_retrait.index" match="dmd_retrait.*" icon="arrow-down-tray">Demandes de retrait</x-bo.nav-link>
+                <x-bo.nav-link route="demandeEvenement.index" match="demandeEvenement.*" icon="inbox-arrow-down">Demandes d'événement @if($nDemandesEvenement)<span class="ml-auto rounded-full bg-kimia-red px-2 py-0.5 text-[10px] font-bold text-white">{{ $nDemandesEvenement }}</span>@endif</x-bo.nav-link>
+                <x-bo.nav-link route="dmd_retrait.index" match="dmd_retrait.*" icon="arrow-down-tray">Demandes de retrait @if($nDemandesRetrait)<span class="ml-auto rounded-full bg-kimia-red px-2 py-0.5 text-[10px] font-bold text-white">{{ $nDemandesRetrait }}</span>@endif</x-bo.nav-link>
                 <x-bo.nav-link route="admin.notifications.index" match="admin.notifications.*" icon="paper-airplane">Notifications</x-bo.nav-link>
 
                 <h3 class="nav-section">Administration</h3>
                 <x-bo.nav-link route="admin.organisateurs.index" match="admin.organisateurs.*" icon="user-group">Organisateurs</x-bo.nav-link>
                 <x-bo.nav-link route="user.index" icon="users">Comptes</x-bo.nav-link>
-                <x-bo.nav-link route="admin.paiement.index" icon="credit-card">Paiement</x-bo.nav-link>
+                @can('manage-payment-gateways')
+                    <x-bo.nav-link route="admin.paiement.index" icon="credit-card">Paiement</x-bo.nav-link>
+                @endcan
                 @can('view-audit-logs')
                     <x-bo.nav-link route="admin.audit.index" icon="shield-check">Journal d'audit</x-bo.nav-link>
                 @endcan
