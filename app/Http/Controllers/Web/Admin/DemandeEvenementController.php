@@ -21,6 +21,7 @@ class DemandeEvenementController extends Controller
         $typeEvenement = trim((string) $request->query('type_evenement', ''));
 
         $demandeEvenements = $this->filteredDemandes($request, $search, $status, $typeEvenement)
+            ->when($status === '', fn (Builder $query) => $query->where('statut', 'en_attente'))
             ->latest()
             ->paginate(15)
             ->withQueryString();

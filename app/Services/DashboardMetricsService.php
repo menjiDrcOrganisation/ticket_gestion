@@ -117,6 +117,8 @@ class DashboardMetricsService
                 'tauxConversion' => $totalTx > 0 ? round($paidTx / $totalTx * 100, 1) : 0,
                 'transactionsEnAttente' => Transaction::whereIn('statut', [TransactionStatut::EN_ATTENTE->value, TransactionStatut::PAIEMENT_EN_COURS->value])
                     ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId))->count(),
+                'demandesEvenementEnAttente' => DemandeEvenement::where('statut', 'en_attente')->count(),
+                'retraitsEnAttente' => Retrait::whereIn('statut', $pendingStatuses)->count(),
                 'billetsSansPdf' => Transaction::where('statut', TransactionStatut::PAYE_SANS_BILLET->value)
                     ->when($eventId !== null, fn ($query) => $query->where('evenement_id', $eventId))->count(),
                 'emailsEnEchec' => Transaction::whereIn('statut', $paid)->whereNotNull('email_client')->whereNull('ticket_email_sent_at')->where('ticket_email_attempts', '>', 0)

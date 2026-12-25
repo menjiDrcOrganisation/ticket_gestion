@@ -31,10 +31,10 @@ class BasculePasserelleTest extends TestCase
         return new PaymentGatewayManager; // instance neuve : pas de passerelle gardée en mémoire entre deux réglages
     }
 
-    public function test_admin_et_super_admin_voient_la_page(): void
+    public function test_seul_le_super_admin_voit_la_page(): void
     {
-        $this->actingAs($this->admin())->get('/admin/paiement')->assertOk()->assertSee('seul le super administrateur peut changer');
-        $this->actingAs($this->admin(super: true))->get('/admin/paiement')->assertOk()->assertDontSee('seul le super administrateur peut changer')->assertSee('Enregistrer');
+        $this->actingAs($this->admin())->get('/admin/paiement')->assertForbidden();
+        $this->actingAs($this->admin(super: true))->get('/admin/paiement')->assertOk()->assertSee('Enregistrer');
     }
 
     public function test_seul_le_super_admin_peut_basculer(): void

@@ -10,7 +10,9 @@
 <div class="mb-6 overflow-hidden rounded-2xl border border-line bg-kimia-noir text-white">
     <div class="flex flex-col gap-6 p-6 md:flex-row md:items-center">
         @if($affiche)
-            <img src="{{ Storage::disk('public')->url($affiche) }}" alt="" class="h-28 w-28 shrink-0 rounded-2xl object-cover">
+            <img src="{{ $evenement->afficheUrl() }}" data-event-image alt="{{ $evenement->nom }}" class="h-28 w-28 shrink-0 rounded-2xl object-cover">
+        @else
+            <img src="{{ asset('brand/kimia-symbole-rouge.png') }}" data-event-image alt="{{ $evenement->nom }}" class="h-28 w-28 shrink-0 rounded-2xl object-cover bg-white p-6">
         @endif
         <div class="min-w-0 flex-1">
             <a href="{{ route('evenements.index') }}" class="mb-2 inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white"><x-heroicon-o-arrow-left class="h-4 w-4"/> Événements</a>
@@ -230,7 +232,7 @@
         <x-bo.field name="nom_artiste" label="Artiste" :value="$ressource?->nom_artiste"/>
         <x-bo.field name="acroche" label="Accroche" :value="$ressource?->phrase_accroche"/>
         <x-bo.field name="a_propos" type="textarea" label="À propos" :value="$ressource?->a_propos" class="sm:col-span-2"/>
-        <x-app-file-input name="photo_affiche" label="Remplacer l'affiche" :preview="$affiche ? \Illuminate\Support\Facades\Storage::url($affiche) : null" class="sm:col-span-2"/>
+        <x-app-file-input name="photo_affiche" label="Remplacer l'affiche" :preview="$evenement->afficheUrl()" class="sm:col-span-2"/>
         <div class="flex justify-end gap-2 sm:col-span-2">
             <button type="button" class="btn-outline" @click="$dispatch('close-modal', 'edit-event')">Annuler</button>
             <button class="btn-primary">Enregistrer</button>

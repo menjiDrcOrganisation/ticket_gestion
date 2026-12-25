@@ -14,29 +14,29 @@
     </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>N°</th><th>Date</th><th>Auteur</th><th>Action</th><th>Objet</th><th>Route</th><th>Code</th><th></th></tr></thead>
+            <thead><tr><th>N°</th><th>Utilisateur</th><th>Date et heure</th><th>Action effectuée</th></tr></thead>
             <tbody>
             @forelse($logs as $log)
-                <tr x-data="{ open: false }">
+                <tr>
                     <td class="text-ink-muted">{{ $logs->firstItem() + $loop->index }}</td>
-                    <td class="whitespace-nowrap text-xs">{{ $log->created_at->format('d/m/Y H:i:s') }}</td>
-                    <td>{{ $log->user?->name ?? '—' }}<div class="text-xs text-ink-muted">{{ $log->ip_address }}</div></td>
-                    <td><span class="badge-{{ match($log->action) { 'delete', 'refund' => 'danger', 'status_change' => 'warning', 'create' => 'success', default => 'neutral' } }}">{{ $log->action }}</span></td>
-                    <td>{{ $log->entity_type ?? '—' }} @if($log->entity_id)#{{ $log->entity_id }}@endif</td>
-                    <td class="font-mono text-xs">{{ $log->method }} {{ $log->route_name }}</td>
-                    <td><span class="{{ $log->status_code >= 400 ? 'text-kimia-text' : 'text-success' }} font-semibold">{{ $log->status_code }}</span></td>
-                    <td class="text-right">
-                        <button class="btn-icon" @click="$dispatch('open-modal', 'log-{{ $log->id }}')"><x-heroicon-o-eye class="h-4 w-4"/></button>
-                        <x-bo.modal name="log-{{ $log->id }}" title="Détail" max-width="max-w-3xl">
-                            <div class="grid gap-4 text-left md:grid-cols-2">
-                                <div><div class="label">Avant</div><pre class="max-h-80 overflow-auto rounded-xl bg-surface-raised p-3 text-xs">{{ json_encode($log->before_values, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre></div>
-                                <div><div class="label">Données envoyées</div><pre class="max-h-80 overflow-auto rounded-xl bg-surface-raised p-3 text-xs">{{ json_encode($log->after_values, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre></div>
-                            </div>
-                        </x-bo.modal>
+                    <td>{{ $log->user?->name ?? 'Utilisateur supprimé' }}</td>
+                    <td class="whitespace-nowrap text-sm">{{ $log->created_at->format('d/m/Y à H:i:s') }}</td>
+                    <td>
+                        @php($actionLibelle = match($log->action) {
+                            'login' => 'Connexion',
+                            'logout' => 'Déconnexion',
+                            'status_change' => 'Modification du statut',
+                            'create' => 'Création',
+                            'update' => 'Modification',
+                            'delete' => 'Suppression',
+                            'refund' => 'Remboursement',
+                            default => ucfirst(str_replace('_', ' ', $log->action)),
+                        })
+                        <span class="badge-neutral">{{ $actionLibelle }}</span>
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="8"><x-bo.empty title="Aucune entrée" icon="shield-check"/></td></tr>
+                <tr><td colspan="4"><x-bo.empty title="Aucune entrée" icon="shield-check"/></td></tr>
             @endforelse
             </tbody>
         </table>

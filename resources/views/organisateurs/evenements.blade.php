@@ -16,7 +16,7 @@
     @forelse($evenements as $e)
         <div class="card">
             <div class="flex flex-col gap-5 p-5 lg:flex-row lg:items-center">
-                @if($e->affiche())<img src="{{ Storage::disk('public')->url($e->affiche()) }}" class="h-24 w-24 shrink-0 rounded-2xl object-cover" alt="">@endif
+                <img src="{{ $e->afficheUrl() }}" data-event-image class="h-24 w-24 shrink-0 rounded-2xl object-cover" alt="{{ $e->nom }}">
                 <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-center gap-2"><h2 class="font-display text-lg font-semibold">{{ $e->nom }}</h2><x-bo.status :value="$e->statut"/></div>
                     <p class="text-sm text-ink-muted">{{ ucfirst($e->date_debut?->translatedFormat('l j F Y')) }} · {{ substr((string) $e->heure_debut, 0, 5) }} · {{ $e->salle }}, {{ $e->adresse }}</p>

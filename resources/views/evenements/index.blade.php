@@ -54,7 +54,7 @@
                     <td>
                         <div class="flex items-center gap-3">
                             @if($e->affiche())
-                                <img src="{{ Storage::disk('public')->url($e->affiche()) }}" alt="" class="h-12 w-12 shrink-0 rounded-xl object-cover">
+                                <img src="{{ $e->afficheUrl() }}" data-event-image alt="{{ $e->nom }}" class="h-12 w-12 shrink-0 rounded-xl object-cover">
                             @else
                                 <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-kimia-soft"><img src="{{ asset('brand/kimia-symbole-rouge.png') }}" class="h-6" alt=""></span>
                             @endif

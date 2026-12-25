@@ -58,7 +58,7 @@ class TableFiltersTest extends TestCase
         $superAdmin = $this->admin(super: true);
         AuditLog::create([
             'user_id' => $superAdmin->id,
-            'action' => 'update',
+            'action' => 'target_action',
             'entity_type' => 'Evenement',
             'route_name' => 'evenements.rapport.cible',
             'method' => 'GET',
@@ -67,7 +67,7 @@ class TableFiltersTest extends TestCase
         ]);
         AuditLog::create([
             'user_id' => $superAdmin->id,
-            'action' => 'update',
+            'action' => 'other_action',
             'entity_type' => 'Evenement',
             'route_name' => 'evenements.autre',
             'method' => 'GET',
@@ -78,8 +78,8 @@ class TableFiltersTest extends TestCase
         $this->actingAs($superAdmin)
             ->get(route('admin.audit.index', ['q' => 'rapport.cible']))
             ->assertOk()
-            ->assertSee('evenements.rapport.cible')
-            ->assertDontSee('evenements.autre');
+            ->assertSee('Target action')
+            ->assertDontSee('Other action');
     }
 
     public function test_notification_search_and_status_filters_are_combined(): void
