@@ -32,6 +32,7 @@
                     <div class="flex gap-2">
                         @if($e->statut->isPublic())<a href="{{ config('kimia.achat_url') . '/' . $e->url_evenement }}" target="_blank" rel="noopener" class="btn-outline btn-sm"><x-heroicon-o-arrow-top-right-on-square class="h-4 w-4"/> Page de vente</a>@endif
                         <a href="{{ route('dashboard_orginasateur.show', ['event_id' => $e->id]) }}" class="btn-outline btn-sm"><x-heroicon-o-chart-bar class="h-4 w-4"/> Statistiques</a>
+                        <a href="{{ route('evenements.rapport-pdf', $e) }}" target="_blank" class="btn-outline btn-sm"><x-heroicon-o-document-arrow-down class="h-4 w-4"/> Rapport PDF</a>
                         @if($e->statut->canScan())<a href="{{ route('scanneur.showScanner', ['event_id' => $e->id]) }}" class="btn-dark btn-sm"><x-heroicon-o-qr-code class="h-4 w-4"/> Scanner</a>@endif
                     </div>
                 </div>

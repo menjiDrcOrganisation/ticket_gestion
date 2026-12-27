@@ -11,6 +11,9 @@
                 @foreach($evenements as $e)<option value="{{ $e->id }}" @selected($selectedEventId === $e->id)>{{ $e->nom }}</option>@endforeach
             </select>
         </form>
+        @if($evenement)
+            <a href="{{ route('evenements.rapport-pdf', $evenement) }}" target="_blank" class="btn-outline"><x-heroicon-o-document-arrow-down class="h-4 w-4"/> Rapport PDF</a>
+        @endif
         <a href="{{ route('scanneur.showScanner', $selectedEventId ? ['event_id' => $selectedEventId] : []) }}" class="btn-primary"><x-heroicon-o-qr-code class="h-4 w-4"/> Scanner</a>
     </x-slot:actions>
 </x-bo.page-header>

@@ -29,6 +29,9 @@
         <div class="flex flex-col gap-2 md:items-end [&_.btn-outline]:border-white/20 [&_.btn-outline]:bg-white/5 [&_.btn-outline]:text-white [&_.btn-outline:hover]:bg-white/10">
             <x-bo.event-status-actions :evenement="$evenement"/>
             <div class="flex flex-wrap gap-2">
+                <a href="{{ route('evenements.rapport-pdf', $evenement) }}" class="btn-outline btn-sm" target="_blank">
+                    <x-heroicon-o-document-arrow-down class="h-4 w-4"/> Rapport PDF
+                </a>
                 @can('update', $evenement)
                     <button class="btn-outline btn-sm" @click="$dispatch('open-modal', 'edit-event')"><x-heroicon-o-pencil-square class="h-4 w-4"/> Modifier</button>
                 @endcan
