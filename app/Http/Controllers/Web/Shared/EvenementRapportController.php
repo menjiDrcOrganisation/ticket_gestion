@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers\Web\Shared;
 
-use App\Enums\TransactionStatut;
 use App\Http\Controllers\Controller;
 use App\Models\Evenement;
+use App\Models\Transaction;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -30,20 +30,13 @@ class EvenementRapportController extends Controller
             ->latest('created_at')
             ->get();
 
-        $paidStatuses = TransactionStatut::paidValues();
-        $paidTransactions = $transactions->whereIn('statut', $paidStatuses);
-
-        $reservations = $transactions
-            ->whereIn('statut', [
-                TransactionStatut::EN_ATTENTE->value,
-                TransactionStatut::PAIEMENT_EN_COURS->value,
-            ])
-            ->whereNull('stock_released_at');
-
-        $pendingStatuses = [
-            TransactionStatut::EN_ATTENTE->value,
-            TransactionStatut::PAIEMENT_EN_COURS->value,
-        ];
+        $paidTransactions = $transactions->filter(
+            fn (Transaction $transaction): bool => $transaction->isPaid()
+        );
+        $reservations = $transactions->filter(
+            fn (Transaction $transaction): bool => $transaction->statut?->isPending()
+                && $transaction->hasReservedStock()
+        );
 
         $initiales = (int) $evenement->tarifs->sum(
             fn ($tarif) => (int) ($tarif->quantite_initiale ?? $tarif->nombre_billet)
@@ -56,7 +49,6 @@ class EvenementRapportController extends Controller
             'evenement' => $evenement,
             'transactions' => $transactions,
             'reservations' => $reservations,
-            'pendingStatuses' => $pendingStatuses,
             'billetsVendus' => (int) $paidTransactions->sum('nombre_billet'),
             'billetsRestants' => $restantes,
             'billetsReservationnes' => (int) $reservations->sum('nombre_billet'),

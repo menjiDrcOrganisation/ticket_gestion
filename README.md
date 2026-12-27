@@ -5,6 +5,12 @@ paiements Mobile Money (MaishaPay, FlexPay), billets PDF à QR code envoyés par
 
 Laravel 12 · PHP 8.2+ · Tailwind 3 (structure TailAdmin, charte Kimia Ticket v1) · Alpine.js · Chart.js · DomPDF.
 
+## Documentation
+
+- [Guide fonctionnel complet](docs/guide-fonctionnel.md) — profils, événements, paiements, billets, rapports, notifications et règles métier.
+- [Migration du site public vers l'API](docs/MIGRATION-SITE-PUBLIC.md) — endpoints, contrats et changements requis côté acheteur.
+- [Installation et exploitation](#2-lancer-le-projet-en-local) — prérequis, démarrage, tests et configuration de production.
+
 ---
 
 ## 1. Ce qui a changé (programme de correction issu de l'audit)
