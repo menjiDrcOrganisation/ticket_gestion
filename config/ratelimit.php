@@ -36,4 +36,8 @@ return [
     // les notifications du fournisseur : en bloquer une ferait perdre une confirmation de paiement.
     'webhook' => $limite('RATE_LIMIT_WEBHOOK', 120),
 
+    // Secret partagé avec le site public (même valeur dans son .env) : autorise ce site à transmettre
+    // l'IP réelle de l'acheteur. Vide = tous les acheteurs du site partagent un seul quota.
+    'proxy_secret' => env('KIMIA_PROXY_SECRET'),
+
 ];

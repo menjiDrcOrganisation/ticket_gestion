@@ -63,7 +63,7 @@ class BilletController extends Controller
         $this->authorize('cancel', $billet);
 
         if (! $service->annuler($billet)) {
-            return back()->with('error', 'Ce billet est déjà annulé.');
+            return back()->with('error', 'Ce billet est déjà annulé ou vient d\'être utilisé à l\'entrée.');
         }
 
         $billet->transaction?->log('billet_annule', 'Billet '.$billet->code_billet.' annulé, '.$billet->quantite.' place(s) remise(s) en vente.',

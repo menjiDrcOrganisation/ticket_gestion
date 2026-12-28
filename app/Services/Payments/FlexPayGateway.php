@@ -104,6 +104,12 @@ class FlexPayGateway implements PaymentGateway
                 return new PaymentVerification(PaymentVerification::PENDING, raw: $data, message: (string) ($data['message'] ?? ''));
             }
 
+            // Ne jamais confirmer une commande avec le paiement d'une autre.
+            $refRenvoyee = $tx['reference'] ?? $data['reference'] ?? null;
+            if ($refRenvoyee !== null && (string) $refRenvoyee !== $transaction->reference) {
+                return new PaymentVerification(PaymentVerification::UNREACHABLE, message: 'Référence fournisseur différente : '.$refRenvoyee, raw: $data);
+            }
+
             $status = (string) ($tx['status'] ?? '');
 
             return new PaymentVerification(
@@ -120,6 +126,19 @@ class FlexPayGateway implements PaymentGateway
         } catch (Throwable $e) {
             return new PaymentVerification(PaymentVerification::UNREACHABLE, message: $e->getMessage());
         }
+    }
+
+    /**
+     * Un orderNumber reçu par callback (non signé) n'est retenu que si FlexPay le rattache lui-même à cette
+     * commande. Sans référence dans la réponse de /check, rien ne prouve ce lien : il est refusé.
+     */
+    public function orderNumberConfirme(Transaction $transaction, string $orderNumber): bool
+    {
+        $essai = (clone $transaction)->forceFill(['provider_reference' => $orderNumber]);
+        $raw = $this->verify($essai)->raw;
+        $reference = $raw['transaction']['reference'] ?? $raw['reference'] ?? null;
+
+        return $reference !== null && (string) $reference === $transaction->reference;
     }
 
     public function callbackReference(array $payload): ?string

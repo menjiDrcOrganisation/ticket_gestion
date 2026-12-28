@@ -157,13 +157,13 @@ class Transaction extends Model
     }
 
     /**
-     * Paiement reçu mais incohérent (montant ou devise) : la commande attend un arbitrage manuel.
+     * Paiement reçu mais incohérent (montant, devise ou paiement déjà utilisé) : la commande attend un arbitrage manuel.
      * Le client ne doit pas pouvoir repayer, sinon il serait débité deux fois.
      */
     public function enControle(): bool
     {
         return $this->statut === TransactionStatut::ECHOUE
-            && $this->events()->whereIn('type', ['amount_mismatch', 'currency_mismatch', 'amount_missing'])->exists();
+            && $this->events()->whereIn('type', ['amount_mismatch', 'currency_mismatch', 'amount_missing', 'provider_reference_reused'])->exists();
     }
 
     public function hasReservedStock(): bool
