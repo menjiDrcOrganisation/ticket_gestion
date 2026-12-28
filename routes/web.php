@@ -21,6 +21,7 @@ use App\Http\Controllers\Web\Organisateur\DashboardController as OrganisateurDas
 use App\Http\Controllers\Web\Organisateur\EventScannerController;
 use App\Http\Controllers\Web\Organisateur\RetraitController;
 use App\Http\Controllers\Web\Scanneur\ScanneController;
+use App\Http\Controllers\Web\Shared\EvenementRapportController;
 use App\Http\Controllers\Web\Shared\EvenementStatutController;
 use App\Http\Controllers\Web\Shared\HomeController;
 use App\Http\Controllers\Web\Shared\ProfileController;
@@ -49,6 +50,11 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+
+    Route::get('/evenements/{evenement}/rapport-pdf', [EvenementRapportController::class, 'download'])
+        ->whereNumber('evenement')
+        ->middleware('role:admin,super_admin,organisateur')
+        ->name('evenements.rapport-pdf');
 });
 
 // ---------------------------------------------------------------- Back-office : consultation (administrateurs + super administrateur)
