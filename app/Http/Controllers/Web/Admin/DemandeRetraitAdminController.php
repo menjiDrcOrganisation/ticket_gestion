@@ -2,13 +2,16 @@
 
 namespace App\Http\Controllers\Web\Admin;
 
+use App\Enums\Devise;
 use App\Enums\RetraitStatut;
 use App\Http\Controllers\Controller;
 use App\Models\Retrait;
 use App\Services\OrganisateurBalanceService;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -103,11 +106,41 @@ class DemandeRetraitAdminController extends Controller
             'reference_paiement.required_if' => 'Indiquez la référence du virement / transfert effectué.',
         ]);
 
-        if ($retrait->statut !== RetraitStatut::EN_ATTENTE) {
-            return back()->with('error', 'Cette demande a déjà été traitée.');
+        try {
+            // Même verrou que la création d'une demande : le solde ne bouge pas entre le contrôle et l'approbation.
+            $erreur = Cache::lock('retrait-organisateur-'.$retrait->organisateur_id, 10)
+                ->block(5, fn () => $this->traiter($retrait, $v, $request, $balances));
+        } catch (LockTimeoutException) {
+            $erreur = 'Une autre opération est en cours pour cet organisateur. Réessayez dans un instant.';
         }
 
-        DB::transaction(function () use ($retrait, $v, $request) {
+        if ($erreur !== null) {
+            return back()->with('error', $erreur);
+        }
+
+        return back()->with('success', 'Demande de retrait '.RetraitStatut::from($v['statut'])->label().'.');
+    }
+
+    /** @return string|null motif du refus de traitement, null si la demande a été traitée */
+    private function traiter(Retrait $retrait, array $v, Request $request, OrganisateurBalanceService $balances): ?string
+    {
+        return DB::transaction(function () use ($retrait, $v, $request, $balances): ?string {
+            $retrait = Retrait::with('organisateur')->lockForUpdate()->findOrFail($retrait->id);
+
+            if ($retrait->statut !== RetraitStatut::EN_ATTENTE) {
+                return 'Cette demande a déjà été traitée.';
+            }
+
+            if ($v['statut'] === RetraitStatut::APPROUVE->value) {
+                // Un remboursement a pu réduire le solde depuis la demande. Les demandes en attente (dont celle-ci)
+                // sont déjà déduites du solde : on les réintègre pour ne juger que le montant demandé.
+                $s = $balances->forOrganisateur($retrait->organisateur)[$retrait->devise];
+                $retirable = round($s['solde'] + $s['retraits_en_attente'], 2);
+                if ((float) $retrait->montant > $retirable) {
+                    return 'Approbation impossible : le solde de l\'organisateur ne couvre plus ce montant ('.Devise::from($retrait->devise)->format(max(0, $retirable)).' retirables).';
+                }
+            }
+
             $retrait->update([
                 'statut' => $v['statut'],
                 'motif_refus' => $v['motif_refus'] ?? null,
@@ -115,8 +148,8 @@ class DemandeRetraitAdminController extends Controller
                 'traite_par' => $request->user()->id,
                 'traite_le' => now(),
             ]);
-        });
 
-        return back()->with('success', 'Demande de retrait '.RetraitStatut::from($v['statut'])->label().'.');
+            return null;
+        });
     }
 }

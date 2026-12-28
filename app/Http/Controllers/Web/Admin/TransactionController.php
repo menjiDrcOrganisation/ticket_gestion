@@ -6,6 +6,7 @@ use App\Enums\BilletStatut;
 use App\Enums\Devise;
 use App\Enums\TransactionStatut;
 use App\Http\Controllers\Controller;
+use App\Models\Billet;
 use App\Models\Evenement;
 use App\Models\Transaction;
 use App\Services\TicketPurchaseService;
@@ -181,16 +182,21 @@ class TransactionController extends Controller
             'confirmation.in' => 'Recopiez exactement la référence de la commande pour confirmer.',
         ]);
 
-        if (! $transaction->isPaid()) {
-            return back()->with('error', 'Seule une commande payée peut être marquée comme remboursée.');
-        }
+        // Contrôles sous verrou : ni double remboursement, ni remboursement d'un billet scanné au même instant.
+        $erreur = DB::transaction(function () use ($transaction, $v, $request): ?string {
+            $transaction = Transaction::lockForUpdate()->findOrFail($transaction->id);
+            if (! $transaction->isPaid()) {
+                return 'Seule une commande payée peut être marquée comme remboursée.';
+            }
 
-        $billet = $transaction->billet;
-        if ($billet && $billet->entreesConsommees() > 0) {
-            return back()->with('error', 'Remboursement refusé : '.$billet->entreesConsommees().' entrée(s) déjà utilisée(s) au scan.');
-        }
+            $billet = $transaction->billet_id ? Billet::withTrashed()->lockForUpdate()->find($transaction->billet_id) : null;
+            if ($billet && $billet->entreesConsommees() > 0) {
+                return 'Remboursement refusé : '.$billet->entreesConsommees().' entrée(s) déjà utilisée(s) au scan.';
+            }
 
-        DB::transaction(function () use ($transaction, $billet, $v, $request) {
+            // Billet déjà annulé : ses places ont été remises en vente à ce moment-là.
+            $remettreEnVente = $request->boolean('remettre_en_vente') && ! $billet?->estAnnule();
+
             $transaction->update([
                 'statut' => TransactionStatut::REMBOURSE,
                 'refunded_at' => now(),
@@ -201,16 +207,22 @@ class TransactionController extends Controller
 
             $billet?->update(['statut' => BilletStatut::ANNULE, 'quantite_fictif' => 0]);
 
-            if ($request->boolean('remettre_en_vente')) {
+            if ($remettreEnVente) {
                 $transaction->evenement?->tarifs()->where('type_billet_id', $transaction->type_billet_id)
                     ->lockForUpdate()->first()?->increment('nombre_billet', (int) $transaction->nombre_billet);
             }
 
             $transaction->log('refunded', 'Remboursement hors plateforme enregistré (réf. '.$v['refund_reference'].') — billet annulé', [
                 'motif' => $v['refund_reason'],
-                'places_remises_en_vente' => $request->boolean('remettre_en_vente'),
+                'places_remises_en_vente' => $remettreEnVente,
             ], $request->user());
+
+            return null;
         });
+
+        if ($erreur !== null) {
+            return back()->with('error', $erreur);
+        }
 
         return back()->with('success', 'Remboursement enregistré. Le billet est désormais refusé au scan.');
     }

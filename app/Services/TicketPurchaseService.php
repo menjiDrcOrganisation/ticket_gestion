@@ -12,7 +12,9 @@ use App\Models\Evenement;
 use App\Models\EvenementTypeBillet;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\Payments\FlexPayGateway;
 use App\Services\Payments\MaishaPayGateway;
+use App\Services\Payments\PaymentGateway;
 use App\Services\Payments\PaymentGatewayManager;
 use App\Services\Payments\PaymentVerification;
 use Illuminate\Contracts\Cache\Lock;
@@ -347,8 +349,8 @@ class TicketPurchaseService
         $transaction->update([
             'callback_payload' => $this->sanitizePayload($payload),
             'gateway_reference' => $payload['gatewayReference'] ?? $payload['transactionId'] ?? $payload['provider_reference'] ?? $transaction->gateway_reference,
-            'provider_reference' => $transaction->provider_reference ?? ($payload['orderNumber'] ?? null),
         ]);
+        $this->rattacherOrderNumber($transaction, $gateway, $payload['orderNumber'] ?? null);
 
         $fallback = null;
         if (! $gateway->canVerify()) {
@@ -372,6 +374,26 @@ class TicketPurchaseService
             $transaction->statut === TransactionStatut::ECHOUE => ['status' => 200, 'body' => ['status' => false, 'message' => 'Paiement non abouti.']],
             default => ['status' => 202, 'body' => ['status' => true, 'pending' => true, 'message' => 'Paiement en attente de confirmation fournisseur.']],
         };
+    }
+
+    /**
+     * Initiation FlexPay sans réponse (délai dépassé) : seul le callback apporte l'orderNumber. Il n'est pas signé,
+     * donc jamais cru sur parole, sinon un paiement déjà utilisé pourrait valider une autre commande.
+     */
+    private function rattacherOrderNumber(Transaction $transaction, PaymentGateway $gateway, mixed $orderNumber): void
+    {
+        if (! $gateway instanceof FlexPayGateway || $transaction->provider_reference
+            || ! $transaction->payment_started_at || ! is_string($orderNumber) || $orderNumber === '') {
+            return;
+        }
+
+        if ($gateway->orderNumberConfirme($transaction, $orderNumber)) {
+            $transaction->update(['provider_reference' => $orderNumber]);
+        } else {
+            $transaction->log('order_number_rejected', 'orderNumber du callback ignoré : non rattaché à cette commande par FlexPay', [
+                'order_number' => Str::limit($orderNumber, 100),
+            ]);
+        }
     }
 
     // ------------------------------------------------------------------ Réconciliation
@@ -433,6 +455,15 @@ class TicketPurchaseService
 
         if (! $verification->isSuccess()) {
             return $transaction;
+        }
+
+        // Dernier rempart : un même orderNumber FlexPay ne paie qu'une seule commande.
+        if ($transaction->gateway === 'flexpay' && $transaction->provider_reference
+            && Transaction::where('gateway', 'flexpay')->where('provider_reference', $transaction->provider_reference)
+                ->whereKeyNot($transaction->id)->whereNotNull('paid_at')->exists()) {
+            return $this->mettreEnControle($transaction, 'provider_reference_reused', 'Paiement déjà utilisé par une autre commande : contrôle manuel requis', [
+                'provider_reference' => $transaction->provider_reference,
+            ]);
         }
 
         // Un succès sans montant ni devise ne prouve rien (le callback MaishaPay n'en contient pas) :

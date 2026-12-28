@@ -37,6 +37,36 @@ class RateLimitingTest extends TestCase
         $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2'])->getJson('/api/v1/evenements')->assertOk();
     }
 
+    public function test_les_acheteurs_du_site_public_ont_chacun_leur_quota(): void
+    {
+        config(['ratelimit.api' => 1, 'ratelimit.proxy_secret' => 'secret-partage']);
+        $appel = fn (string $ip) => $this->getJson('/api/v1/evenements', ['X-Kimia-Client-Ip' => $ip, 'X-Kimia-Proxy-Secret' => 'secret-partage']);
+
+        $appel('41.0.0.1')->assertOk();
+        $appel('41.0.0.1')->assertStatus(429);
+        $appel('41.0.0.2')->assertOk();
+    }
+
+    public function test_une_ip_transmise_sans_le_bon_secret_est_ignoree(): void
+    {
+        foreach (['secret-partage', null, ''] as $i => $secretConfigure) {
+            config(['ratelimit.api' => 1, 'ratelimit.proxy_secret' => $secretConfigure]);
+            $serveur = ['REMOTE_ADDR' => "10.1.0.{$i}"];
+            $appel = fn (string $ip, string $secret) => $this->withServerVariables($serveur)
+                ->getJson('/api/v1/evenements', ['X-Kimia-Client-Ip' => $ip, 'X-Kimia-Proxy-Secret' => $secret]);
+
+            $appel('41.0.0.1', '')->assertOk();
+            $appel('41.0.0.2', 'faux')->assertStatus(429);
+            $appel('41.0.0.3', '')->assertStatus(429);
+        }
+
+        // Bon secret mais IP invalide : retour à l'IP de connexion.
+        config(['ratelimit.proxy_secret' => 'secret-partage']);
+        $entetes = ['X-Kimia-Client-Ip' => 'pas-une-ip', 'X-Kimia-Proxy-Secret' => 'secret-partage'];
+        $this->withServerVariables(['REMOTE_ADDR' => '10.2.0.1'])->getJson('/api/v1/evenements', $entetes)->assertOk();
+        $this->withServerVariables(['REMOTE_ADDR' => '10.2.0.1'])->getJson('/api/v1/evenements', $entetes)->assertStatus(429);
+    }
+
     public function test_l_acces_est_retabli_apres_la_fenetre_d_une_minute(): void
     {
         config(['ratelimit.api' => 1]);
