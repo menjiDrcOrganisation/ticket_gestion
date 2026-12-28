@@ -74,3 +74,15 @@ Nouveaux statuts de transaction : `en_attente`, `paiement_en_cours`, `paye`, `pa
 | FlexPay | `https://<back-office>/api/v1/transactions/callback/flexpay` |
 
 Si le back-office est derrière un proxy, définir `PAYMENT_CALLBACK_BASE_URL`.
+
+## Idempotence des paiements (décembre 2026)
+
+- `POST /transactions/initier` accepte l'en-tête `Idempotency-Key` (UUID conseillé, 8 à 64 caractères `A-Za-z0-9_-`).
+  Même clé et même demande : la commande existante est renvoyée (200 + `Idempotent-Replayed: true`), sans nouvelle réservation.
+  Même clé pour une demande différente : 422 `idempotency_conflict`. Garder la clé pour les renvois (timeout, double clic),
+  en générer une nouvelle si la commande change ou après un état final.
+- `POST /{reference}/valider-paiement` répond 409 avec un `code` :
+  `active_payment` (paiement déjà envoyé : continuer de suivre la confirmation), `already_paid` (aller au billet),
+  `under_review` (paiement reçu mais incohérent : ne pas repayer, contacter le support).
+- `GET /{reference}/confirmation` expose `en_controle` (même sens que `under_review`). Le fournisseur n'y est interrogé
+  qu'une fois toutes les 15 s par commande : inutile de suivre plus vite que toutes les 4 s.

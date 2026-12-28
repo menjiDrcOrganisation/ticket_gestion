@@ -26,6 +26,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/billet/achatBillet', [BilletController::class, 'achatbillet'])->middleware('throttle:paiement')->name('billet.achatbillet');
 
     Route::prefix('transactions')->name('transactions.')->group(function () {
+        Route::get('/passerelles', [TransactionController::class, 'passerelles'])->name('passerelles');
         Route::post('/initier', [TransactionController::class, 'initier'])->middleware('throttle:paiement')->name('initier');
         Route::post('/callback', [TransactionController::class, 'callback'])->middleware('throttle:webhook-paiement')->withoutMiddleware('throttle:api')->name('callback');
         Route::post('/callback/{gateway}', [TransactionController::class, 'callback'])->middleware('throttle:webhook-paiement')->withoutMiddleware('throttle:api')

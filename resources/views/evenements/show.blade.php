@@ -10,7 +10,9 @@
 <div class="mb-6 overflow-hidden rounded-2xl border border-line bg-kimia-noir text-white">
     <div class="flex flex-col gap-6 p-6 md:flex-row md:items-center">
         @if($affiche)
-            <img src="{{ Storage::disk('public')->url($affiche) }}" alt="" class="h-28 w-28 shrink-0 rounded-2xl object-cover">
+            <img src="{{ $evenement->afficheUrl() }}" data-event-image alt="{{ $evenement->nom }}" class="h-28 w-28 shrink-0 rounded-2xl object-cover">
+        @else
+            <img src="{{ asset('brand/kimia-symbole-rouge.png') }}" data-event-image alt="{{ $evenement->nom }}" class="h-28 w-28 shrink-0 rounded-2xl object-cover bg-white p-6">
         @endif
         <div class="min-w-0 flex-1">
             <a href="{{ route('evenements.index') }}" class="mb-2 inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white"><x-heroicon-o-arrow-left class="h-4 w-4"/> Événements</a>
@@ -27,6 +29,9 @@
         <div class="flex flex-col gap-2 md:items-end [&_.btn-outline]:border-white/20 [&_.btn-outline]:bg-white/5 [&_.btn-outline]:text-white [&_.btn-outline:hover]:bg-white/10">
             <x-bo.event-status-actions :evenement="$evenement"/>
             <div class="flex flex-wrap gap-2">
+                <a href="{{ route('evenements.rapport-pdf', $evenement) }}" class="btn-outline btn-sm" target="_blank">
+                    <x-heroicon-o-document-arrow-down class="h-4 w-4"/> Rapport PDF
+                </a>
                 @can('update', $evenement)
                     <button class="btn-outline btn-sm" @click="$dispatch('open-modal', 'edit-event')"><x-heroicon-o-pencil-square class="h-4 w-4"/> Modifier</button>
                 @endcan
@@ -57,11 +62,12 @@
             </div>
             <div class="overflow-x-auto">
                 <table class="table">
-                    <thead><tr><th>Catégorie</th><th>Prix</th><th>Mises en vente</th><th>Vendues / réservées</th><th>Restantes</th></tr></thead>
+                    <thead><tr><th>N° catégorie</th><th>Catégorie</th><th>Prix</th><th>Mises en vente</th><th>Vendues / réservées</th><th>Restantes</th></tr></thead>
                     <tbody>
                     @foreach($evenement->tarifs as $t)
                         <tr>
-                            <td class="font-semibold">{{ $t->typeBillet?->nom_type }}</td>
+                            <td class="font-mono text-ink-muted">{{ $t->type_billet_id }}</td>
+                            <td class="font-semibold">{{ $t->typeBillet?->nom_type }} @unless($t->typeBillet?->actif)<span class="badge-muted ml-1">Révoquée</span>@endunless</td>
                             <td class="w-40">
                                 <div class="flex items-center gap-1.5">
                                     <input type="number" step="0.01" min="1" name="tarifs[{{ $t->id }}][prix_unitaire]" value="{{ old("tarifs.$t->id.prix_unitaire", (float) $t->prix_unitaire) }}" @readonly($t->vendus() > 0) class="input w-28 py-1.5 {{ $t->vendus() > 0 ? 'bg-surface-raised text-ink-muted' : '' }}">
@@ -78,8 +84,9 @@
                     @endforeach
                     @can('update', $evenement)
                     <tr class="bg-surface-raised/40">
+                        <td class="text-ink-muted">—</td>
                         <td><select name="nouveau[type_billet_id]" class="input min-w-[190px] py-1.5"><option value="">+ Ajouter une catégorie</option>
-                            @foreach($typeBillets->whereNotIn('id', $evenement->tarifs->pluck('type_billet_id')) as $tb)<option value="{{ $tb->id }}">{{ $tb->nom_type }}</option>@endforeach</select></td>
+                            @foreach($typeBillets->whereNotIn('id', $evenement->tarifs->pluck('type_billet_id')) as $tb)<option value="{{ $tb->id }}">N° {{ $tb->id }} · {{ $tb->nom_type }}</option>@endforeach</select></td>
                         <td><div class="flex gap-1.5"><input type="number" min="1" step="0.01" name="nouveau[prix_unitaire]" placeholder="Prix" class="input w-24 py-1.5">
                             <select name="nouveau[devise]" class="input w-20 py-1.5"><option>CDF</option><option>USD</option></select></div></td>
                         <td><input type="number" min="1" name="nouveau[quantite]" placeholder="Places" class="input w-28 py-1.5"></td>
@@ -101,10 +108,11 @@
             <div class="card-header"><h2 class="card-title">Dernières commandes</h2><a href="{{ route('transactions.index', ['evenement_id' => $evenement->id]) }}" class="text-sm font-medium text-kimia-text hover:underline">Toutes</a></div>
             <div class="overflow-x-auto">
                 <table class="table">
-                    <thead><tr><th>Référence</th><th>Client</th><th>Billets</th><th>Montant</th><th>Statut</th></tr></thead>
+                    <thead><tr><th>N°</th><th>Référence</th><th>Client</th><th>Billets</th><th>Montant</th><th>Statut</th></tr></thead>
                     <tbody>
                     @forelse($transactions as $tx)
                         <tr>
+                            <td class="text-ink-muted">{{ $loop->iteration }}</td>
                             <td><a href="{{ route('transactions.show', $tx) }}" class="font-mono text-xs font-semibold hover:text-kimia-text">{{ $tx->reference }}</a><div class="text-xs text-ink-muted">{{ $tx->created_at->format('d/m H:i') }}</div></td>
                             <td>{{ $tx->nom_complet_client }}<div class="text-xs text-ink-muted">{{ $tx->numero_telephone }}</div></td>
                             <td>{{ $tx->nombre_billet }} × {{ $tx->typeBillet?->nom_type }}</td>
@@ -112,7 +120,7 @@
                             <td><x-bo.status :value="$tx->statut"/></td>
                         </tr>
                     @empty
-                        <tr><td colspan="5"><x-bo.empty title="Aucune commande" icon="banknotes"/></td></tr>
+                        <tr><td colspan="6"><x-bo.empty title="Aucune commande" icon="banknotes"/></td></tr>
                     @endforelse
                     </tbody>
                 </table>
@@ -227,7 +235,7 @@
         <x-bo.field name="nom_artiste" label="Artiste" :value="$ressource?->nom_artiste"/>
         <x-bo.field name="acroche" label="Accroche" :value="$ressource?->phrase_accroche"/>
         <x-bo.field name="a_propos" type="textarea" label="À propos" :value="$ressource?->a_propos" class="sm:col-span-2"/>
-        <x-app-file-input name="photo_affiche" label="Remplacer l'affiche" :preview="$affiche ? \Illuminate\Support\Facades\Storage::url($affiche) : null" class="sm:col-span-2"/>
+        <x-app-file-input name="photo_affiche" label="Remplacer l'affiche" :preview="$evenement->afficheUrl()" class="sm:col-span-2"/>
         <div class="flex justify-end gap-2 sm:col-span-2">
             <button type="button" class="btn-outline" @click="$dispatch('close-modal', 'edit-event')">Annuler</button>
             <button class="btn-primary">Enregistrer</button>

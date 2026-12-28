@@ -34,4 +34,12 @@ interface PaymentGateway
      * et le paiement DOIT être confirmé auprès du fournisseur).
      */
     public function isAuthenticCallback(Request $request): ?bool;
+
+    /**
+     * Réglages manquants pour encaisser réellement, [clé => libellé à afficher]. Vide = prête.
+     * La clé « verification » désigne l'absence de tout moyen de confirmer un paiement.
+     *
+     * @return array<string, string>
+     */
+    public function missingConfiguration(): array;
 }

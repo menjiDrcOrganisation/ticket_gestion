@@ -23,6 +23,8 @@ Artisan::command('transactions:reconcilier', function (TicketPurchaseService $se
     $this->info("{$n} paiement(s) confirmé(s) par réconciliation.");
 })->purpose('Interroge les passerelles pour les paiements dont le callback n\'est pas arrivé');
 
-Schedule::command('transactions:reconcilier')->everyFiveMinutes()->withoutOverlapping();
-Schedule::command('transactions:expirer')->everyMinute()->withoutOverlapping();
+// withoutOverlapping : pas deux exécutions en parallèle ; onOneServer : une seule même avec plusieurs serveurs
+// (verrou dans le cache partagé). Le verrou par commande protège en plus contre les callbacks simultanés.
+Schedule::command('transactions:reconcilier')->everyFiveMinutes()->withoutOverlapping()->onOneServer();
+Schedule::command('transactions:expirer')->everyMinute()->withoutOverlapping()->onOneServer();
 Schedule::command('notifications:dispatch-scheduled')->everyMinute()->withoutOverlapping();

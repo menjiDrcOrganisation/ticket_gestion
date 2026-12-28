@@ -20,14 +20,18 @@
         <div class="min-w-[220px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Organisateur, bénéficiaire"></div>
         <x-bo.select name="statut" label="Statut" :options="RetraitStatut::options()" :value="$status" placeholder="Tous" class="w-40"/>
         <x-bo.select name="devise" label="Devise" :options="['CDF' => 'CDF', 'USD' => 'USD']" :value="request('devise')" placeholder="Toutes" class="w-28"/>
+        <div><label class="label">Reçues du</label><input type="date" name="date_debut" value="{{ $dateDebut }}" class="input"></div>
+        <div><label class="label">Au</label><input type="date" name="date_fin" value="{{ $dateFin }}" class="input"></div>
+        <button type="submit" formaction="{{ route('dmd_retrait.report') }}" formmethod="get" class="btn-outline btn-sm h-[42px] px-4"><x-heroicon-o-printer class="h-4 w-4"/> Rapport</button>
     </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Organisateur</th><th>Bénéficiaire</th><th class="text-right">Montant</th><th>Solde disponible</th><th>Statut</th><th class="text-right">Décision</th></tr></thead>
+            <thead><tr><th>N°</th><th>Organisateur</th><th>Bénéficiaire</th><th class="text-right">Montant</th><th>Solde disponible</th><th>Statut</th><th class="text-right">Décision</th></tr></thead>
             <tbody>
             @forelse($retraits as $r)
                 @php($solde = $soldes[$r->organisateur_id][$r->devise] ?? null)
                 <tr>
+                    <td class="text-ink-muted">{{ $retraits->firstItem() + $loop->index }}</td>
                     <td><div class="font-medium">{{ $r->organisateur?->user?->name }}</div><div class="text-xs text-ink-muted">{{ $r->created_at->format('d/m/Y H:i') }}</div></td>
                     <td>{{ $r->nom_detenteur }}@if($r->motif)<div class="max-w-[220px] truncate text-xs text-ink-muted">{{ $r->motif }}</div>@endif</td>
                     <td class="whitespace-nowrap text-right font-display font-semibold">{{ $r->montantFormate() }}</td>
@@ -65,7 +69,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="6"><x-bo.empty title="Aucune demande de retrait" icon="arrow-down-tray"/></td></tr>
+                <tr><td colspan="7"><x-bo.empty title="Aucune demande de retrait" icon="arrow-down-tray"/></td></tr>
             @endforelse
             </tbody>
         </table>

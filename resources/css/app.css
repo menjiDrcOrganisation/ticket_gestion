@@ -21,6 +21,11 @@
 }
 
 @layer components {
+    .skeleton { @apply animate-pulse rounded-lg bg-surface-raised; }
+    .page-loader { @apply fixed inset-0 z-[9998] flex items-start justify-center bg-white/90 pt-24 backdrop-blur-sm transition-opacity duration-200; }
+    .page-loader[hidden] { display: none; }
+    .page-loader-card { @apply w-[min(680px,calc(100%-2rem))] space-y-4 rounded-2xl border border-line bg-white p-6 shadow-pop; }
+
     /* Cartes */
     .card { @apply rounded-2xl border border-line bg-white shadow-card; }
     .card-header { @apply flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4; }

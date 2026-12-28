@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\DemandeEvenement;
 
+use App\Rules\ContactTelephoneOuEmail;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateDemandeEvenementRequest extends FormRequest
@@ -15,7 +16,7 @@ class UpdateDemandeEvenementRequest extends FormRequest
     {
         return [
             'nom_evenement' => 'required|string|max:255',
-            'contact_organisateur' => 'required|string|max:255',
+            'contact_organisateur' => ['required', 'string', 'max:255', new ContactTelephoneOuEmail],
             'description' => 'required|string',
             'type_evenement' => 'required|string|max:255',
             'statut' => 'required|string|in:en_attente,valide,ferme',

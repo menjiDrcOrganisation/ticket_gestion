@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Models\AuditLog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -26,6 +27,16 @@ class AuthenticatedSessionController extends Controller
     {
         $request->authenticate();
         $request->session()->regenerate();
+        AuditLog::create([
+            'user_id' => $request->user()->id,
+            'action' => 'login',
+            'method' => $request->method(),
+            'url' => (string) $request->fullUrl(),
+            'route_name' => $request->route()?->getName(),
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+            'status_code' => 200,
+        ]);
 
         return redirect()->intended($request->user()->homeRoute());
     }
@@ -35,6 +46,18 @@ class AuthenticatedSessionController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
+        if ($request->user()) {
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'logout',
+                'method' => $request->method(),
+                'url' => (string) $request->fullUrl(),
+                'route_name' => $request->route()?->getName(),
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+                'status_code' => 200,
+            ]);
+        }
         Auth::guard('web')->logout();
 
         $request->session()->invalidate();

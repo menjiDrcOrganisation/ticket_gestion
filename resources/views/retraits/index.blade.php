@@ -1,7 +1,7 @@
 @extends('layouts.backoffice')
 @section('title', 'Retraits')
 @section('breadcrumb', 'Mon activité · Retraits')
-@php use App\Enums\Devise; @endphp
+@php use App\Enums\Devise; use App\Enums\RetraitStatut; @endphp
 @section('content')
 <x-bo.page-header title="Retraits" subtitle="Demandez le versement de vos recettes. Chaque devise a son propre solde.">
     <x-slot:actions><button class="btn-primary" @click="$dispatch('open-modal', 'retrait')"><x-heroicon-o-arrow-down-tray class="h-4 w-4"/> Demander un retrait</button></x-slot:actions>
@@ -23,12 +23,20 @@
 </div>
 <div class="card">
     <div class="card-header"><h2 class="card-title">Mes demandes</h2></div>
+    <x-bo.filters>
+        <div class="min-w-[220px] flex-1"><label class="label">Recherche</label><input name="q" value="{{ $search }}" class="input" placeholder="Bénéficiaire, référence, motif"></div>
+        <x-bo.select name="statut" label="Statut" :options="RetraitStatut::options()" :value="$status" placeholder="Tous" class="w-40"/>
+        <x-bo.select name="devise" label="Devise" :options="['CDF' => 'CDF', 'USD' => 'USD']" :value="request('devise')" placeholder="Toutes" class="w-28"/>
+        <div><label class="label">Du</label><input type="date" name="date_debut" value="{{ $dateDebut }}" class="input"></div>
+        <div><label class="label">Au</label><input type="date" name="date_fin" value="{{ $dateFin }}" class="input"></div>
+    </x-bo.filters>
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Date</th><th>Bénéficiaire</th><th class="text-right">Montant</th><th>Statut</th><th>Détail</th></tr></thead>
+            <thead><tr><th>N°</th><th>Date</th><th>Bénéficiaire</th><th class="text-right">Montant</th><th>Statut</th><th>Détail</th></tr></thead>
             <tbody>
             @forelse($retraits as $r)
                 <tr>
+                    <td class="text-ink-muted">{{ $retraits->firstItem() + $loop->index }}</td>
                     <td>{{ $r->created_at->format('d/m/Y H:i') }}</td>
                     <td>{{ $r->nom_detenteur }}</td>
                     <td class="text-right font-semibold">{{ $r->montantFormate() }}</td>
@@ -36,7 +44,7 @@
                     <td class="text-xs text-ink-muted">@if($r->reference_paiement)Versé · réf. {{ $r->reference_paiement }}@elseif($r->motif_refus)<span class="text-kimia-text">{{ $r->motif_refus }}</span>@else En cours de traitement @endif</td>
                 </tr>
             @empty
-                <tr><td colspan="5"><x-bo.empty title="Aucune demande" icon="wallet"/></td></tr>
+                <tr><td colspan="6"><x-bo.empty title="Aucune demande" icon="wallet"/></td></tr>
             @endforelse
             </tbody>
         </table>

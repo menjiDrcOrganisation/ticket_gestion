@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Billet;
 use App\Models\Evenement;
 use App\Models\Transaction;
+use App\Models\TypeBillet;
+use App\Models\TypeEvenement;
 use App\Models\User;
 use App\Services\TicketPdfService;
 use Database\Seeders\DatabaseSeeder;
@@ -64,6 +66,102 @@ class PagesRenderTest extends TestCase
         ] as $url) {
             $this->actingAs($admin)->get($url)->assertOk();
         }
+
+        $this->actingAs($admin)
+            ->get(route('admin.organisateurs.index'))
+            ->assertOk()
+            ->assertSee('aria-label="Pagination"', false)
+            ->assertSee('aria-current="page"', false);
+    }
+
+    public function test_types_evenement_sont_paginees(): void
+    {
+        TypeEvenement::factory()->count(13)->sequence(
+            ...array_map(fn ($index) => ['nom_type' => sprintf('ZZ Pagination Type %02d', $index)], range(1, 13))
+        )->create();
+
+        $admin = User::where('email', 'admin@kimiaticket.test')->first();
+
+        $this->actingAs($admin)
+            ->get(route('typeEvenement.index', ['page' => 2]))
+            ->assertOk()
+            ->assertSee('ZZ Pagination Type 01');
+    }
+
+    public function test_categories_billet_acceptent_une_limite_de_page_bornee(): void
+    {
+        TypeBillet::factory()->count(10)->sequence(
+            ...array_map(fn ($index) => ['nom_type' => sprintf('AAA Pagination Billet %02d', $index)], range(1, 10))
+        )->create();
+
+        $admin = User::where('email', 'admin@kimiaticket.test')->first();
+        $categoriePagee = TypeBillet::where('nom_type', 'AAA Pagination Billet 04')->firstOrFail();
+
+        $this->actingAs($admin)
+            ->get(route('type_billet.index', ['q' => 'AAA Pagination Billet', 'per_page' => 3, 'page' => 2]))
+            ->assertOk()
+            ->assertSee('AAA Pagination Billet 04')
+            ->assertDontSee('AAA Pagination Billet 07')
+            ->assertSee('<td class="font-mono text-ink-muted">'.$categoriePagee->id.'</td>', false)
+            ->assertSee('per_page=3');
+
+        $this->actingAs($admin)
+            ->get(route('type_billet.index', ['q' => 'AAA Pagination Billet', 'per_page' => 99]))
+            ->assertOk()
+            ->assertSee('AAA Pagination Billet 06')
+            ->assertDontSee('AAA Pagination Billet 07');
+    }
+
+    public function test_rapport_transactions_filtre_la_periode_et_peut_etre_imprime(): void
+    {
+        $included = Transaction::firstOrFail();
+        $excluded = Transaction::where('id', '!=', $included->id)->firstOrFail();
+        $included->forceFill(['created_at' => '2001-02-03 12:00:00'])->save();
+        $excluded->forceFill(['created_at' => '2001-02-02 12:00:00'])->save();
+        $admin = User::where('email', 'admin@kimiaticket.test')->firstOrFail();
+
+        $this->actingAs($admin)
+            ->get(route('transactions.index', [
+                'date_debut' => '2001-02-03',
+                'date_fin' => '2001-02-03',
+            ]))
+            ->assertOk()
+            ->assertSee('name="date_debut" value="2001-02-03"', false)
+            ->assertSee('name="date_fin" value="2001-02-03"', false)
+            ->assertSee('formaction="'.route('transactions.report').'"', false);
+
+        $this->actingAs($admin)
+            ->get(route('transactions.report', [
+                'date_debut' => '2001-02-03',
+                'date_fin' => '2001-02-03',
+            ]))
+            ->assertOk()
+            ->assertSee($included->reference)
+            ->assertDontSee($excluded->reference)
+            ->assertSee('Imprimer / Enregistrer en PDF');
+
+        $this->actingAs($admin)
+            ->get(route('transactions.report'))
+            ->assertSessionHasErrors(['date_debut', 'date_fin']);
+    }
+
+    public function test_rapports_operationnels_sont_imprimables(): void
+    {
+        $admin = User::where('email', 'admin@kimiaticket.test')->firstOrFail();
+
+        foreach ([
+            route('portefeulle.report', ['q' => 'event', 'date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+            route('evenements.report', ['statut' => 'ouvert', 'date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+            route('scanneur.historique.report', ['resultat' => 'accepte', 'date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+            route('demandeEvenement.report', ['statut' => 'en_attente', 'date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+            route('dmd_retrait.report', ['statut' => 'en_attente', 'devise' => 'CDF', 'date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+            route('admin.notifications.report', ['date_debut' => '2026-01-01', 'date_fin' => '2026-12-31']),
+        ] as $url) {
+            $this->actingAs($admin)
+                ->get($url)
+                ->assertOk()
+                ->assertSee('Imprimer / Enregistrer en PDF');
+        }
     }
 
     public function test_pages_super_administrateur_en_lecture(): void
@@ -120,9 +218,11 @@ class PagesRenderTest extends TestCase
     public function test_email_billet_et_pdf_se_rendent(): void
     {
         $tx = Transaction::whereNotNull('billet_id')->first();
+        $tx->update(['methode_paiement' => 'ORANGE']);
         $html = (new \App\Mail\BilletAcheteMail($tx))->render();
 
         $this->assertStringContainsString($tx->billet->code_billet, $html);
         $this->assertStringContainsString('Ton billet est prêt', $html);
+        $this->assertStringContainsString('Orange Money', $html);
     }
 }

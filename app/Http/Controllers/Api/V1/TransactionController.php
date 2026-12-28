@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\InitierTransactionRequest;
 use App\Models\Transaction;
+use App\Services\Payments\PaymentGatewayManager;
 use App\Services\TicketPurchaseService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 
@@ -19,15 +21,33 @@ class TransactionController extends Controller
 {
     public function __construct(private readonly TicketPurchaseService $purchase) {}
 
+    /** Moyens de paiement proposés aux acheteurs (réglés dans le back-office › Paiement). */
+    public function passerelles(PaymentGatewayManager $gateways): JsonResponse
+    {
+        return response()->json([
+            'status' => true,
+            'defaut' => $gateways->defaultName(),
+            'passerelles' => array_map(fn (string $code) => [
+                'code' => $code,
+                'libelle' => PaymentGatewayManager::label($code),
+                'defaut' => $code === $gateways->defaultName(),
+            ], $gateways->enabled()),
+        ]);
+    }
+
     public function initier(InitierTransactionRequest $request): JsonResponse
     {
         $transaction = $this->purchase->initier($request->validated());
+        $rejouee = ! $transaction->wasRecentlyCreated;
 
+        // Même clé d'idempotence : on renvoie la commande existante, sans nouvelle réservation.
         return response()->json([
             'status' => true,
-            'message' => 'Commande créée. Places réservées '.config('kimia.reservation_minutes').' minutes.',
+            'message' => $rejouee
+                ? 'Commande déjà créée pour cette demande.'
+                : 'Commande créée. Places réservées '.config('kimia.reservation_minutes').' minutes.',
             'transaction' => $this->recap($transaction),
-        ], 201);
+        ], $rejouee ? 200 : 201, $rejouee ? ['Idempotent-Replayed' => 'true'] : []);
     }
 
     public function recapitulatif(string $reference): JsonResponse
@@ -38,6 +58,7 @@ class TransactionController extends Controller
             'status' => true,
             'transaction' => $this->recap($transaction),
             'can_pay' => ($transaction->statut->isPending() || $transaction->statut->value === 'echoue')
+                && ! $transaction->enControle()
                 && ! $transaction->expires_at?->isPast()
                 && $transaction->hasReservedStock(),
         ]);
@@ -62,7 +83,9 @@ class TransactionController extends Controller
         $transaction = $this->find($reference);
 
         // Le client interroge cette route en attendant : on relance une vérification si le callback tarde.
-        if ($transaction->statut->value === 'paiement_en_cours' && $transaction->payment_started_at?->lt(now()->subSeconds(30))) {
+        // Au plus une interrogation du fournisseur toutes les 15 s par commande, quel que soit le rythme du front.
+        if ($transaction->statut->value === 'paiement_en_cours' && $transaction->payment_started_at?->lt(now()->subSeconds(30))
+            && Cache::add('paiement:confirmation:'.$transaction->id, true, 15)) {
             $transaction = $this->purchase->reconcile($transaction, 'confirmation');
         }
 
@@ -74,6 +97,8 @@ class TransactionController extends Controller
             'statut' => $transaction->statut->value,
             'statut_libelle' => $transaction->statut->label(),
             'paye' => $transaction->isPaid(),
+            // Paiement reçu mais incohérent : le client ne doit surtout pas repayer.
+            'en_controle' => $transaction->enControle(),
             'email_envoye' => (bool) $transaction->ticket_email_sent_at,
             'code_billet' => $transaction->isPaid() ? $billet?->code_billet : null,
             'download_url' => $transaction->isPaid() && $billet?->billetImage

@@ -24,15 +24,34 @@ class ControleurController extends Controller
     public function index(Request $request): View
     {
         $organisateur = $request->user()->organisateur;
+        $validated = $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'event_id' => ['nullable', 'integer'],
+            'statut' => ['nullable', Rule::in(['actif', 'a_changer', 'desactive'])],
+        ]);
+        $search = trim($validated['q'] ?? '');
+        $status = $validated['statut'] ?? '';
+        $evenements = $organisateur->evenements()->orderByDesc('date_debut')->get(['id', 'nom', 'date_debut', 'statut']);
+        $eventId = (int) ($validated['event_id'] ?? 0);
+        $eventId = $evenements->contains('id', $eventId) ? $eventId : null;
 
         return view('organisateurs.controleurs', [
             'controleurs' => $organisateur->scanneurs()->whereDoesntHave('evenements')
+                ->when($search !== '', fn ($query) => $query->whereHas('user', fn ($user) => $user
+                    ->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")))
+                ->when($eventId !== null, fn ($query) => $query->whereHas('evenementsConfies', fn ($events) => $events->whereKey($eventId)))
+                ->when($status === 'actif', fn ($query) => $query->whereHas('user', fn ($user) => $user->where('actif', true)->where('must_change_password', false)))
+                ->when($status === 'a_changer', fn ($query) => $query->whereHas('user', fn ($user) => $user->where('actif', true)->where('must_change_password', true)))
+                ->when($status === 'desactive', fn ($query) => $query->whereHas('user', fn ($user) => $user->where('actif', false)))
                 ->with(['user', 'evenementsConfies' => fn ($q) => $q->orderBy('date_debut')])
                 ->get()
                 ->sortBy(fn (Scanneur $s) => $s->user?->name),
-            'evenements' => $organisateur->evenements()->orderByDesc('date_debut')->get(['id', 'nom', 'date_debut', 'statut']),
+            'evenements' => $evenements,
             'scans' => Scan::whereIn('user_id', $organisateur->scanneurs()->whereDoesntHave('evenements')->pluck('user_id'))
                 ->selectRaw('user_id, COUNT(*) as n')->groupBy('user_id')->pluck('n', 'user_id'),
+            'search' => $search,
+            'selectedEventId' => $eventId,
+            'status' => $status,
         ]);
     }
 

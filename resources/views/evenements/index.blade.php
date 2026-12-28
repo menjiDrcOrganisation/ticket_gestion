@@ -27,16 +27,21 @@
 <div class="card">
     <x-bo.filters>
         @if($status)<input type="hidden" name="statut" value="{{ $status }}">@endif
+        @if($archives)<input type="hidden" name="archives" value="1">@endif
+        @if(request()->boolean('non_attribues'))<input type="hidden" name="non_attribues" value="1">@endif
         <div class="min-w-[220px] flex-1">
             <label class="label">Recherche</label>
             <input name="q" value="{{ $search }}" class="input" placeholder="Nom, lieu, organisateur…">
         </div>
         <x-bo.select name="type_evenement_id" label="Type" :options="$typeEvenements->pluck('nom_type', 'id')" :value="$typeEvenementId" placeholder="Tous" class="w-48"/>
+        <div><label class="label">Date de début</label><input type="date" name="date_debut" value="{{ $dateDebut }}" class="input"></div>
+        <div><label class="label">Date de fin</label><input type="date" name="date_fin" value="{{ $dateFin }}" class="input"></div>
+        <button type="submit" formaction="{{ route('evenements.report') }}" formmethod="get" class="btn-outline btn-sm h-[42px] px-4"><x-heroicon-o-printer class="h-4 w-4"/> Rapport</button>
     </x-bo.filters>
 
     <div class="overflow-x-auto">
         <table class="table">
-            <thead><tr><th>Événement</th><th>Date</th><th>Organisateur</th><th>Remplissage</th><th>Statut</th><th></th></tr></thead>
+            <thead><tr><th>N°</th><th>Événement</th><th>Date</th><th>Organisateur</th><th>Remplissage</th><th>Statut</th><th></th></tr></thead>
             <tbody>
             @forelse($evenements as $e)
                 @php
@@ -45,10 +50,11 @@
                     $taux = $initial ? round($vendus / $initial * 100) : 0;
                 @endphp
                 <tr>
+                    <td class="text-ink-muted">{{ $evenements->firstItem() + $loop->index }}</td>
                     <td>
                         <div class="flex items-center gap-3">
                             @if($e->affiche())
-                                <img src="{{ Storage::disk('public')->url($e->affiche()) }}" alt="" class="h-12 w-12 shrink-0 rounded-xl object-cover">
+                                <img src="{{ $e->afficheUrl() }}" data-event-image alt="{{ $e->nom }}" class="h-12 w-12 shrink-0 rounded-xl object-cover">
                             @else
                                 <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-kimia-soft"><img src="{{ asset('brand/kimia-symbole-rouge.png') }}" class="h-6" alt=""></span>
                             @endif
@@ -70,7 +76,7 @@
                     <td class="text-right"><a href="{{ route('evenements.show', $e) }}" class="btn-outline btn-sm">@can('gerer') Gérer @else Consulter @endcan</a></td>
                 </tr>
             @empty
-                <tr><td colspan="6"><x-bo.empty title="Aucun événement" icon="calendar-days">Créez votre premier événement pour ouvrir la billetterie.</x-bo.empty></td></tr>
+                <tr><td colspan="7"><x-bo.empty title="Aucun événement" icon="calendar-days">Créez votre premier événement pour ouvrir la billetterie.</x-bo.empty></td></tr>
             @endforelse
             </tbody>
         </table>

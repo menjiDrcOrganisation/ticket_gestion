@@ -117,7 +117,7 @@ class EvenementMailService
             )
             : new EvenementCreeMail($organisateurUser->name, $evenement, $url, $scanneurEmail, $scanneurCode);
 
-        return $this->emailDelivery->send($mail, $organisateurUser->email);
+        return $this->emailDelivery->send($mail, $organisateurUser->email, true);
     }
 
     private function tracer(Evenement $evenement, ?string $erreur, bool $queued = false): void

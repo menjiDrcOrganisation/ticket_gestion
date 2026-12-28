@@ -12,7 +12,13 @@ class TypeBillet extends Model
 
     protected $fillable = [
         'nom_type',
+        'actif',
     ];
+
+    protected function casts(): array
+    {
+        return ['actif' => 'boolean'];
+    }
 
     public function evenement_type_billet()
     {

@@ -6,6 +6,7 @@ use App\Enums\RetraitStatut;
 use App\Http\Controllers\Controller;
 use App\Models\Retrait;
 use App\Services\OrganisateurBalanceService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,11 +20,7 @@ class DemandeRetraitAdminController extends Controller
         $search = trim((string) $request->query('q', ''));
         $status = (string) $request->query('statut', '');
 
-        $retraits = Retrait::query()->with(['organisateur.user', 'traitePar:id,name'])
-            ->when($search !== '', fn ($q) => $q->where(fn ($s) => $s->where('nom_detenteur', 'like', "%{$search}%")
-                ->orWhereHas('organisateur.user', fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))))
-            ->when(RetraitStatut::tryFrom($status), fn ($q) => $q->where('statut', $status))
-            ->when($request->filled('devise'), fn ($q) => $q->where('devise', $request->string('devise')))
+        $retraits = $this->filteredRetraits($request, $search, $status)
             ->latest()
             ->paginate(15)
             ->withQueryString();
@@ -34,7 +31,65 @@ class DemandeRetraitAdminController extends Controller
 
         $stats = Retrait::groupBy('statut', 'devise')->selectRaw('statut, devise, COUNT(*) as n, SUM(montant) as total')->get();
 
-        return view('dmd_retraits.index', compact('retraits', 'soldes', 'stats', 'search', 'status'));
+        return view('dmd_retraits.index', [
+            'retraits' => $retraits,
+            'soldes' => $soldes,
+            'stats' => $stats,
+            'search' => $search,
+            'status' => $status,
+            'dateDebut' => $request->query('date_debut', ''),
+            'dateFin' => $request->query('date_fin', ''),
+        ]);
+    }
+
+    public function report(Request $request): View
+    {
+        $search = trim((string) $request->query('q', ''));
+        $status = (string) $request->query('statut', '');
+        $retraits = $this->filteredRetraits($request, $search, $status)->latest()->get();
+
+        return view('reports.printable', [
+            'title' => 'Rapport des demandes de retrait',
+            'subtitle' => 'Demandes de retrait'.($search !== '' ? ' · recherche : '.$search : ''),
+            'generatedAt' => now(),
+            'backUrl' => route('dmd_retrait.index', $request->query()),
+            'summary' => [
+                'Demandes' => $retraits->count(),
+                'En attente' => $retraits->where('statut', RetraitStatut::EN_ATTENTE)->count(),
+                'Approuvées' => $retraits->where('statut', RetraitStatut::APPROUVE)->count(),
+                'Refusées' => $retraits->where('statut', RetraitStatut::REFUSE)->count(),
+            ],
+            'sections' => [[
+                'title' => null,
+                'columns' => ['Organisateur', 'Bénéficiaire', 'Date', 'Montant', 'Devise', 'Statut', 'Référence de paiement'],
+                'rows' => $retraits->map(fn (Retrait $retrait) => [
+                    $retrait->organisateur?->user?->name,
+                    $retrait->nom_detenteur,
+                    $retrait->created_at?->format('d/m/Y H:i'),
+                    $retrait->montant,
+                    $retrait->devise,
+                    $retrait->statut?->label(),
+                    $retrait->reference_paiement,
+                ])->all(),
+            ]],
+        ]);
+    }
+
+    private function filteredRetraits(Request $request, string $search, string $status): Builder
+    {
+        $request->validate([
+            'date_debut' => ['nullable', 'date'],
+            'date_fin' => ['nullable', 'date', 'after_or_equal:date_debut'],
+            'devise' => ['nullable', Rule::in(['CDF', 'USD'])],
+        ]);
+
+        return Retrait::query()->with(['organisateur.user', 'traitePar:id,name'])
+            ->when($search !== '', fn ($q) => $q->where(fn ($s) => $s->where('nom_detenteur', 'like', "%{$search}%")
+                ->orWhereHas('organisateur.user', fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))))
+            ->when(RetraitStatut::tryFrom($status), fn ($q) => $q->where('statut', $status))
+            ->when($request->filled('devise'), fn ($q) => $q->where('devise', $request->query('devise')))
+            ->when($request->filled('date_debut'), fn ($q) => $q->whereDate('created_at', '>=', $request->query('date_debut')))
+            ->when($request->filled('date_fin'), fn ($q) => $q->whereDate('created_at', '<=', $request->query('date_fin')));
     }
 
     public function updateStatut(Request $request, Retrait $retrait, OrganisateurBalanceService $balances): RedirectResponse

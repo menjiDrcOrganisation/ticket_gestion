@@ -7,6 +7,7 @@ use App\Models\Transaction;
 use App\Services\TicketPdfService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -22,13 +23,44 @@ class SendTicketEmailJob implements ShouldQueue
     /** @var array<int, int> */
     public array $backoff = [60, 300, 1800];
 
-    public function __construct(public int $transactionId) {}
+    /**
+     * Envoi qui suit la confirmation du paiement : ignoré si le billet est déjà parti.
+     * Propriété déclarée avec une valeur par défaut (et non promue dans le constructeur) : les jobs mis en file
+     * avant son ajout sont désérialisés sans elle, elle doit donc exister sans passer par le constructeur.
+     */
+    public bool $automatique = false;
+
+    public function __construct(public int $transactionId, bool $automatique = false)
+    {
+        $this->automatique = $automatique;
+    }
 
     public function handle(TicketPdfService $pdf): void
+    {
+        // Deux workers ne traitent jamais le même envoi en même temps (double email).
+        $verrou = Cache::lock('billet:email:'.$this->transactionId, 120);
+        if (! $verrou->get()) {
+            $this->release(30);
+
+            return;
+        }
+
+        try {
+            $this->envoyer($pdf);
+        } finally {
+            $verrou->release();
+        }
+    }
+
+    private function envoyer(TicketPdfService $pdf): void
     {
         $transaction = Transaction::with(['billet', 'evenement'])->find($this->transactionId);
 
         if (! $transaction || ! $transaction->isPaid() || ! $transaction->billet || ! $transaction->email_client) {
+            return;
+        }
+
+        if ($this->automatique && $transaction->ticket_email_sent_at) {
             return;
         }
 

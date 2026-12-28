@@ -33,7 +33,10 @@ class EvenementPublicResource extends JsonResource
                 'accroche' => $ressource->phrase_accroche,
                 'a_propos' => $ressource->a_propos,
             ] : null,
-            'affiche_url' => $ressource?->photo_affiche ? Storage::disk('public')->url($ressource->photo_affiche) : null,
+            'affiche_url' => $ressource?->photo_affiche
+                && Storage::disk('public')->exists($ressource->photo_affiche)
+                    ? Storage::disk('public')->url($ressource->photo_affiche)
+                    : asset('brand/kimia-symbole-rouge.png'),
             // compatibilité avec le front existant
             'ressource' => $this->ressource->map(fn ($r) => [
                 'nom_artiste' => $r->nom_artiste,
@@ -41,7 +44,7 @@ class EvenementPublicResource extends JsonResource
                 'a_propos' => $r->a_propos,
                 'photo_affiche' => $r->photo_affiche,
             ])->values(),
-            'type_billets' => $this->tarifs->map(fn ($t) => [
+            'type_billets' => $this->tarifs->filter(fn ($t) => $t->typeBillet?->actif)->map(fn ($t) => [
                 'id' => $t->type_billet_id,
                 'nom_type' => $t->typeBillet?->nom_type,
                 'prix_unitaire' => (float) $t->prix_unitaire,

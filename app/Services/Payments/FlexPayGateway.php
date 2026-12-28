@@ -145,6 +145,16 @@ class FlexPayGateway implements PaymentGateway
         return $this->hmacIsValid($request, $this->config['callback_secret'] ?? null);
     }
 
+    public function missingConfiguration(): array
+    {
+        return array_filter([
+            'FLEXPAY_MERCHANT' => empty($this->config['merchant']) ? 'Code marchand FlexPay' : null,
+            'FLEXPAY_TOKEN' => empty($this->config['token']) ? "Token d'autorisation FlexPay" : null,
+            'FLEXPAY_PAYMENT_URL' => empty($this->config['payment_url']) ? 'URL du service de paiement' : null,
+            'verification' => empty($this->config['check_url']) ? 'URL de vérification (FLEXPAY_CHECK_URL)' : null,
+        ]);
+    }
+
     /** FlexPay attend 243XXXXXXXXX (12 chiffres). */
     public static function normalizePhone(?string $phone): string
     {

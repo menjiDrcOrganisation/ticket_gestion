@@ -11,7 +11,7 @@
     @if($label)<label for="{{ $fileId }}" class="label">{{ $label }} @if($required)<span class="text-kimia-text">*</span>@endif</label>@endif
     <label class="flex cursor-pointer items-center gap-4 rounded-xl border border-dashed p-4 transition hover:border-ink/30" :class="erreur ? 'border-kimia-text' : 'border-line'">
         @if($estImage)
-            <template x-if="apercu"><img :src="apercu" class="h-20 w-20 rounded-lg object-cover" alt=""></template>
+            <template x-if="apercu"><img :src="apercu" data-event-image class="h-20 w-20 rounded-lg object-cover" alt="Aperçu"></template>
             <span x-show="!apercu" class="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg bg-surface-raised"><x-heroicon-o-camera class="h-7 w-7 text-ink-muted"/></span>
         @else
             <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-surface-raised"><x-heroicon-o-paper-clip class="h-6 w-6 text-ink-muted"/></span>

@@ -28,11 +28,12 @@ trait VerifiesHmac
 
     protected static function successWord(mixed $status): bool
     {
-        return in_array(strtoupper((string) $status), ['SUCCESS', 'SUCCESSFUL', 'PAID', 'COMPLETED', 'APPROVED'], true);
+        // trim : MaishaPay renvoie parfois « PENDING  » avec des espaces.
+        return in_array(strtoupper(trim((string) $status)), ['SUCCESS', 'SUCCESSFUL', 'PAID', 'COMPLETED', 'APPROVED'], true);
     }
 
     protected static function failedWord(mixed $status): bool
     {
-        return in_array(strtoupper((string) $status), ['FAILED', 'FAILURE', 'CANCELLED', 'CANCELED', 'REJECTED', 'DECLINED', 'EXPIRED', 'ERROR'], true);
+        return in_array(strtoupper(trim((string) $status)), ['FAILED', 'FAILURE', 'CANCELLED', 'CANCELED', 'REJECTED', 'DECLINED', 'EXPIRED', 'ERROR'], true);
     }
 }

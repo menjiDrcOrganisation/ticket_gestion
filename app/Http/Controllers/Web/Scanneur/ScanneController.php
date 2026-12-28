@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Evenement;
 use App\Models\Scan;
 use App\Services\ScanService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -78,11 +79,7 @@ class ScanneController extends Controller
         $user = $request->user();
         $eventIds = $this->scans->allowedEventIds($user);
 
-        $scans = Scan::with(['billet:id,code_billet,nom_auteur', 'evenement:id,nom', 'user:id,name'])
-            ->whereIn('evenement_id', $eventIds)
-            ->when($request->filled('event_id'), fn ($q) => $q->where('evenement_id', (int) $request->query('event_id')))
-            ->when(in_array($request->query('resultat'), [Scan::ACCEPTE, Scan::REFUSE], true), fn ($q) => $q->where('resultat', $request->query('resultat')))
-            ->when($request->filled('q'), fn ($q) => $q->where('code_scanne', 'like', '%'.strtoupper((string) $request->query('q')).'%'))
+        $scans = $this->filteredScans($request, $eventIds)
             ->latest('id')
             ->paginate(30)
             ->withQueryString();
@@ -90,7 +87,60 @@ class ScanneController extends Controller
         return view('scanneur.historique', [
             'scans' => $scans,
             'evenements' => Evenement::whereIn('id', $eventIds)->orderByDesc('date_debut')->get(['id', 'nom']),
+            'dateDebut' => $request->query('date_debut', ''),
+            'dateFin' => $request->query('date_fin', ''),
         ]);
+    }
+
+    public function rapportHistorique(Request $request): View
+    {
+        $eventIds = $this->scans->allowedEventIds($request->user());
+        $scans = $this->filteredScans($request, $eventIds)->latest('id')->get();
+
+        return view('reports.printable', [
+            'title' => 'Rapport des contrôles d’accès',
+            'subtitle' => 'Historique des scans filtré',
+            'generatedAt' => now(),
+            'backUrl' => route('scanneur.historique', $request->query()),
+            'summary' => [
+                'Passages' => $scans->count(),
+                'Acceptés' => $scans->where('resultat', Scan::ACCEPTE)->count(),
+                'Entrées acceptées' => $scans->where('resultat', Scan::ACCEPTE)->sum('quantite'),
+                'Refusés' => $scans->where('resultat', Scan::REFUSE)->count(),
+            ],
+            'sections' => [[
+                'title' => null,
+                'columns' => ['Date', 'Billet / code scanné', 'Événement', 'Résultat', 'Entrées', 'Contrôleur', 'Motif'],
+                'rows' => $scans->map(fn (Scan $scan) => [
+                    $scan->created_at?->format('d/m/Y H:i:s'),
+                    ($scan->billet?->nom_auteur ?? 'Inconnu').' · '.$scan->code_scanne,
+                    $scan->evenement?->nom,
+                    $scan->resultat === Scan::ACCEPTE ? 'Accepté' : 'Refusé',
+                    $scan->resultat === Scan::ACCEPTE ? $scan->quantite : '—',
+                    $scan->user?->name,
+                    $scan->motif ? str_replace('_', ' ', $scan->motif) : '—',
+                ])->all(),
+            ]],
+        ]);
+    }
+
+    private function filteredScans(Request $request, $eventIds): Builder
+    {
+        $request->validate([
+            'date_debut' => ['nullable', 'date'],
+            'date_fin' => ['nullable', 'date', 'after_or_equal:date_debut'],
+            'event_id' => ['nullable', 'integer'],
+            'resultat' => ['nullable', 'in:'.Scan::ACCEPTE.','.Scan::REFUSE],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        return Scan::with(['billet:id,code_billet,nom_auteur', 'evenement:id,nom', 'user:id,name'])
+            ->whereIn('evenement_id', $eventIds)
+            ->when($request->filled('event_id'), fn ($q) => $q->where('evenement_id', (int) $request->query('event_id')))
+            ->when(in_array($request->query('resultat'), [Scan::ACCEPTE, Scan::REFUSE], true), fn ($q) => $q->where('resultat', $request->query('resultat')))
+            ->when($request->filled('q'), fn ($q) => $q->where('code_scanne', 'like', '%'.strtoupper((string) $request->query('q')).'%'))
+            ->when($request->filled('date_debut'), fn ($q) => $q->whereDate('created_at', '>=', $request->query('date_debut')))
+            ->when($request->filled('date_fin'), fn ($q) => $q->whereDate('created_at', '<=', $request->query('date_fin')));
     }
 
     private function httpStatus(array $result): int

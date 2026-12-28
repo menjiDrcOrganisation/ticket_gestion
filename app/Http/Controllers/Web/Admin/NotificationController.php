@@ -8,20 +8,99 @@ use App\Models\NotificationCampaign;
 use App\Models\NotificationGroup;
 use App\Models\Organisateur;
 use App\Services\NotificationDispatchService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 class NotificationController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $validated = $this->validatedFilters($request);
+
         return view('admin.notifications.index', [
-            'campaigns' => NotificationCampaign::with(['recipients', 'event', 'group'])
-                ->latest()
-                ->paginate(15),
+            'campaigns' => $this->filteredCampaigns($validated)->latest()->paginate(15)->withQueryString(),
             'groups' => NotificationGroup::orderBy('name')->get(),
             'events' => Evenement::orderByDesc('date_debut')->get(['id', 'nom', 'date_debut']),
+            'triggers' => NotificationCampaign::query()->select('trigger')->distinct()->orderBy('trigger')->pluck('trigger'),
+            'search' => $validated['q'] ?? '',
+            'status' => $validated['statut'] ?? '',
+            'dateDebut' => $request->query('date_debut', ''),
+            'dateFin' => $request->query('date_fin', ''),
         ]);
+    }
+
+    public function report(Request $request)
+    {
+        $validated = $this->validatedFilters($request);
+        $campaigns = $this->filteredCampaigns($validated)->latest()->get();
+
+        return view('reports.printable', [
+            'title' => 'Rapport des notifications',
+            'subtitle' => 'Campagnes correspondant aux filtres'.(! empty($validated['q']) ? ' · recherche : '.$validated['q'] : ''),
+            'generatedAt' => now(),
+            'backUrl' => route('admin.notifications.index', $request->query()),
+            'summary' => [
+                'Campagnes' => $campaigns->count(),
+                'Envoyées' => $campaigns->whereNotNull('sent_at')->count(),
+                'Planifiées' => $campaigns->whereNull('sent_at')->whereNull('cancelled_at')->whereNotNull('scheduled_at')->count(),
+                'Annulées' => $campaigns->whereNotNull('cancelled_at')->count(),
+                'Destinataires' => $campaigns->sum(fn ($campaign) => $campaign->recipients->count()),
+            ],
+            'sections' => [[
+                'title' => null,
+                'columns' => ['Campagne', 'Canaux', 'Déclencheur', 'Événement / groupe', 'Créée le', 'Traitée le', 'Destinataires', 'Envois réussis', 'Échecs'],
+                'rows' => $campaigns->map(fn (NotificationCampaign $campaign) => [
+                    $campaign->name,
+                    implode(', ', $campaign->channels ?? []),
+                    $campaign->trigger,
+                    $campaign->event?->nom ?? $campaign->group?->name ?? '—',
+                    $campaign->created_at?->format('d/m/Y H:i'),
+                    $campaign->sent_at?->format('d/m/Y H:i') ?? '—',
+                    $campaign->recipients->count(),
+                    $campaign->recipients->sum(fn ($recipient) => (int) ($recipient->email_status === 'sent') + (int) ($recipient->sms_status === 'sent')),
+                    $campaign->recipients->sum(fn ($recipient) => (int) ($recipient->email_status === 'failed') + (int) ($recipient->sms_status === 'failed')),
+                ])->all(),
+            ]],
+        ]);
+    }
+
+    private function validatedFilters(Request $request): array
+    {
+        return $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'statut' => ['nullable', 'in:traitee,planifiee,annulee,echec,a_traiter'],
+            'trigger' => ['nullable', 'string', 'max:100'],
+            'event_id' => ['nullable', 'integer', 'exists:evenements,id'],
+            'group_id' => ['nullable', 'integer', 'exists:notification_groups,id'],
+            'date_debut' => ['nullable', 'date'],
+            'date_fin' => ['nullable', 'date', 'after_or_equal:date_debut'],
+        ]);
+    }
+
+    private function filteredCampaigns(array $filters): Builder
+    {
+        $search = trim($filters['q'] ?? '');
+
+        return NotificationCampaign::with(['recipients', 'event', 'group'])
+            ->when($search !== '', fn ($query) => $query->where(fn ($campaigns) => $campaigns
+                ->where('name', 'like', "%{$search}%")
+                ->orWhere('subject', 'like', "%{$search}%")
+                ->orWhere('message', 'like', "%{$search}%")
+                ->orWhere('trigger', 'like', "%{$search}%")
+                ->orWhereHas('event', fn ($event) => $event->where('nom', 'like', "%{$search}%"))
+                ->orWhereHas('group', fn ($group) => $group->where('name', 'like', "%{$search}%"))))
+            ->when(isset($filters['trigger']), fn ($query) => $query->where('trigger', $filters['trigger']))
+            ->when(isset($filters['event_id']), fn ($query) => $query->where('event_id', $filters['event_id']))
+            ->when(isset($filters['group_id']), fn ($query) => $query->where('notification_group_id', $filters['group_id']))
+            ->when(isset($filters['date_debut']), fn ($query) => $query->whereDate('created_at', '>=', $filters['date_debut']))
+            ->when(isset($filters['date_fin']), fn ($query) => $query->whereDate('created_at', '<=', $filters['date_fin']))
+            ->when(($filters['statut'] ?? '') === 'traitee', fn ($query) => $query->whereNotNull('sent_at'))
+            ->when(($filters['statut'] ?? '') === 'planifiee', fn ($query) => $query->whereNull('cancelled_at')->whereNull('sent_at')->whereNotNull('scheduled_at'))
+            ->when(($filters['statut'] ?? '') === 'annulee', fn ($query) => $query->whereNotNull('cancelled_at'))
+            ->when(($filters['statut'] ?? '') === 'a_traiter', fn ($query) => $query->whereNull('cancelled_at')->whereNull('sent_at')->whereNull('scheduled_at'))
+            ->when(($filters['statut'] ?? '') === 'echec', fn ($query) => $query->whereHas('recipients', fn ($recipients) => $recipients
+                ->where(fn ($statuses) => $statuses->where('email_status', 'failed')->orWhere('sms_status', 'failed'))));
     }
 
     public function store(Request $request, NotificationDispatchService $dispatch)

@@ -11,7 +11,25 @@ class AuditLogController extends Controller
 {
     public function index(Request $request)
     {
+        $validated = $request->validate(['q' => ['nullable', 'string', 'max:120']]);
+        $search = trim($validated['q'] ?? '');
         $query = AuditLog::with('user')->latest();
+
+        if ($search !== '') {
+            $query->where(function ($logs) use ($search) {
+                $logs->where('action', 'like', "%{$search}%")
+                    ->orWhere('entity_type', 'like', "%{$search}%")
+                    ->orWhere('route_name', 'like', "%{$search}%")
+                    ->orWhere('method', 'like', "%{$search}%")
+                    ->orWhere('ip_address', 'like', "%{$search}%")
+                    ->orWhereHas('user', fn ($user) => $user->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%"));
+
+                if (ctype_digit($search)) {
+                    $logs->orWhere('entity_id', (int) $search);
+                }
+            });
+        }
 
         if ($request->filled('action')) {
             $query->where('action', $request->string('action'));
@@ -53,6 +71,6 @@ class AuditLogController extends Controller
             ->orderBy('name')
             ->get(['id', 'name', 'email']);
 
-        return view('admin.audit.index', compact('logs', 'actions', 'entityTypes', 'users'));
+        return view('admin.audit.index', compact('logs', 'actions', 'entityTypes', 'users', 'search'));
     }
 }

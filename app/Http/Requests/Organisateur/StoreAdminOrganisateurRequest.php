@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Organisateur;
 
+use App\Rules\TelephoneValide;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreAdminOrganisateurRequest extends FormRequest
@@ -17,7 +18,7 @@ class StoreAdminOrganisateurRequest extends FormRequest
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email',
             'password' => 'required|string|min:8',
-            'telephone' => 'required|string|max:15',
+            'telephone' => ['required', 'string', 'max:30', new TelephoneValide],
         ];
     }
 }

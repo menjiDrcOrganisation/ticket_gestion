@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Organisateur;
 
+use App\Rules\TelephoneValide;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -20,7 +21,7 @@ class UpdateAdminOrganisateurRequest extends FormRequest
         return [
             'name' => 'required|string|max:255',
             'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($userId)],
-            'telephone' => 'required|string|max:15',
+            'telephone' => ['required', 'string', 'max:30', new TelephoneValide],
             'password' => 'nullable|string|min:8',
         ];
     }

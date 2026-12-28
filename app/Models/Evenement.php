@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Storage;
 
 class Evenement extends Model
 {
@@ -33,6 +34,7 @@ class Evenement extends Model
         'heure_fin',
         'mail_send_attempts',
         'mail_sent_at',
+        'mail_queued_at',
         'last_mail_error',
     ];
 
@@ -45,6 +47,7 @@ class Evenement extends Model
             'statut_change_at' => 'datetime',
             'organisateur_attribue_le' => 'datetime',
             'mail_sent_at' => 'datetime',
+            'mail_queued_at' => 'datetime',
         ];
     }
 
@@ -109,6 +112,17 @@ class Evenement extends Model
             : $this->ressource()->latest('id')->first();
 
         return $ressource?->photo_affiche;
+    }
+
+    public function afficheUrl(): string
+    {
+        $affiche = $this->affiche();
+
+        if ($affiche && Storage::disk('public')->exists($affiche)) {
+            return Storage::disk('public')->url($affiche);
+        }
+
+        return asset('brand/kimia-symbole-rouge.png');
     }
 
     public function scopeVisiblePublic(Builder $query): Builder
