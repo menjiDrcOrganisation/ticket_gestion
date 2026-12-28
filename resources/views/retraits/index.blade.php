@@ -17,6 +17,8 @@
                 <div>Commission ({{ rtrim(rtrim(number_format($commission * 100, 2, ',', ''), '0'), ',') }} %)<dd class="font-semibold {{ $dv === 'CDF' ? 'text-white' : 'text-ink' }}">{{ Devise::from($dv)->format($s['commission']) }}</dd></div>
                 <div>Déjà versé<dd class="font-semibold {{ $dv === 'CDF' ? 'text-white' : 'text-ink' }}">{{ Devise::from($dv)->format($s['retraits_approuves']) }}</dd></div>
                 <div>En attente<dd class="font-semibold {{ $dv === 'CDF' ? 'text-white' : 'text-ink' }}">{{ Devise::from($dv)->format($s['retraits_en_attente']) }}</dd></div>
+                @if($s['a_rembourser'] > 0)<div>Billets annulés à rembourser<dd class="font-semibold {{ $dv === 'CDF' ? 'text-white' : 'text-ink' }}">{{ Devise::from($dv)->format($s['a_rembourser']) }}</dd></div>@endif
+                @if($s['solde'] < 0)<div>Solde négatif<dd class="font-semibold {{ $dv === 'CDF' ? 'text-white' : 'text-ink' }}">− {{ Devise::from($dv)->format(abs($s['solde'])) }}</dd></div>@endif
             </dl>
         </div>
     @endforeach

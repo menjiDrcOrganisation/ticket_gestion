@@ -101,8 +101,13 @@ class Billet extends Model
         return $this->statut === BilletStatut::ANNULE;
     }
 
+    /** Un billet annulé a quantite_fictif = 0 sans avoir servi : seul un billet jamais utilisé peut être annulé. */
     public function entreesConsommees(): int
     {
+        if ($this->estAnnule()) {
+            return 0;
+        }
+
         return max(0, (int) $this->quantite - (int) $this->quantite_fictif);
     }
 

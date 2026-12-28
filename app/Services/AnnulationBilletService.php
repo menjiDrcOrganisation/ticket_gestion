@@ -13,14 +13,14 @@ use Illuminate\Support\Facades\DB;
 class AnnulationBilletService
 {
     /**
-     * @return bool false si le billet était déjà annulé (rien n'est restitué deux fois).
+     * @return bool false si le billet est déjà annulé, ou scanné entre-temps (contrôlé sous verrou).
      */
     public function annuler(Billet $billet): bool
     {
         return DB::transaction(function () use ($billet) {
             $billet = Billet::whereKey($billet->getKey())->lockForUpdate()->firstOrFail();
 
-            if ($billet->estAnnule()) {
+            if ($billet->estAnnule() || $billet->entreesConsommees() > 0) {
                 return false;
             }
 
